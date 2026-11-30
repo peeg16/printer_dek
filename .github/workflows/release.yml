@@ -79,11 +79,16 @@ jobs:
       # this build from the cache.
       - name: Build (errors shown on the summary)
         shell: bash
+        env:
+          CARGO_TERM_COLOR: never
+          NO_COLOR: "1"
         run: |
           set -o pipefail
           if ! npm run tauri build -- ${{ matrix.args }} 2>&1 | tee build.log; then
-            msg=$(grep -E -A15 '^(error|Error|  ×|failed)' build.log | head -60)
-            [ -z "$msg" ] && msg=$(tail -40 build.log)
+            # Plain text, then the compiler's own error lines first.
+            sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g' build.log > plain.log
+            msg=$(grep -E -A12 '(^|[^a-z])error(\[E[0-9]+\])?:' plain.log | grep -v 'failed to build app' | head -80)
+            [ -z "$msg" ] && msg=$(tail -60 plain.log)
             msg="${msg//'%'/'%25'}"; msg="${msg//$'\n'/'%0A'}"; msg="${msg//$'\r'/}"
             echo "::error title=Build failed on ${{ runner.os }}::$msg"
             exit 1
