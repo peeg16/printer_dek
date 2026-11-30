@@ -58,8 +58,11 @@ jobs:
         with:
           node-version: 22
 
-      - uses: dtolnay/rust-toolchain@stable
+      # The version pinned in rust-toolchain.toml, with the extra targets
+      # installed on that same toolchain (the macOS universal build needs both).
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: "1.100.0"
           targets: ${{ matrix.rust-targets }}
 
       - uses: swatinem/rust-cache@v2
@@ -70,6 +73,21 @@ jobs:
       - name: Install packages
         shell: bash
         run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
+
+      # Build once here so a failure shows its error lines on the run's summary
+      # page (readable without opening the log). The release step below reuses
+      # this build from the cache.
+      - name: Build (errors shown on the summary)
+        shell: bash
+        run: |
+          set -o pipefail
+          if ! npm run tauri build -- ${{ matrix.args }} 2>&1 | tee build.log; then
+            msg=$(grep -E -A15 '^(error|Error|  ×|failed)' build.log | head -60)
+            [ -z "$msg" ] && msg=$(tail -40 build.log)
+            msg="${msg//'%'/'%25'}"; msg="${msg//$'\n'/'%0A'}"; msg="${msg//$'\r'/}"
+            echo "::error title=Build failed on ${{ runner.os }}::$msg"
+            exit 1
+          fi
 
       # Tag push: build and attach the installers to a draft release for that tag.
       - name: Build and release
@@ -128,7 +146,7 @@ jobs:
         run: |
           # Find the draft release for this tag.
           id=$(gh api "repos/$GITHUB_REPOSITORY/releases" \
-                --jq ".[] | select(.tag_name==\"$TAG\" and .draft) | .id")
+                --jq ".[] | select(.tag_name==\"$TAG\" and .draft) | .id" | head -1)
           if [ -z "$id" ]; then
             echo "::error::No draft release found for tag $TAG"
             exit 1
