@@ -21,7 +21,10 @@ Get the installer for your computer from the download page or from
 The installers are not code-signed yet, so the first start shows a warning:
 
 - **Windows**: SmartScreen → **More info** → **Run anyway**.
-- **macOS**: right-click DragonPrinter in Applications → **Open** → **Open**.
+- **macOS**: if it says *"DragonPrinter" Not Opened*, click **Done**, then
+  **System Settings → Privacy & Security** → scroll down → **Open Anyway** →
+  enter your password. Only needed once. (Or in Terminal:
+  `xattr -dr com.apple.quarantine /Applications/DragonPrinter.app`.)
 - **Linux**: `chmod +x DragonPrinter_*.AppImage`, or install the `.deb` / `.rpm`.
 
 ## Set up at the counter

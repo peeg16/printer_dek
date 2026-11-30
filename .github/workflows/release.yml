@@ -120,7 +120,7 @@ jobs:
             - **Windows**: `.msi` or `-setup.exe`
             - **Linux**: `.AppImage`, `.deb` or `.rpm`
 
-            The builds are not code-signed yet: Windows SmartScreen → More info → Run anyway; macOS → right-click the app → Open.
+            The builds are not code-signed yet: Windows SmartScreen → More info → Run anyway; macOS → click Done, then System Settings → Privacy & Security → Open Anyway (once).
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}
