@@ -7,7 +7,7 @@
   "rewrites": [
     {
       "source": "/download/:file",
-      "destination": "https://github.com/peeg16/printer_dek/releases/latest/download/:file"
+      "destination": "https://github.com/peeg16/dragonprinter-releases/releases/latest/download/:file"
     }
   ]
 }
