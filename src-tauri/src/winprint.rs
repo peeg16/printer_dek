@@ -15,7 +15,7 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::Graphics::Printing::{
     ClosePrinter, DOC_INFO_1W, EndDocPrinter, EndPagePrinter, EnumPrintersW, OpenPrinterW, PRINTER_ENUM_CONNECTIONS,
-    PRINTER_ENUM_LOCAL, PRINTER_INFO_4W, StartDocPrinterW, StartPagePrinter, WritePrinter,
+    PRINTER_ENUM_LOCAL, PRINTER_HANDLE, PRINTER_INFO_4W, StartDocPrinterW, StartPagePrinter, WritePrinter,
 };
 use windows_sys::Win32::Storage::Xps::{DOCINFOW, EndDoc, EndPage, StartDocW, StartPage};
 
@@ -67,7 +67,8 @@ pub fn list_queues() -> Vec<Port> {
 /// Bytes straight to the printer, past its driver.
 pub fn send_raw(name: &str, data: &[u8]) -> Result<()> {
     let wname = wide(name);
-    let mut h = null_mut();
+    // windows-sys 0.60+: the printer handle is its own type, not a bare pointer.
+    let mut h: PRINTER_HANDLE = unsafe { std::mem::zeroed() };
     if unsafe { OpenPrinterW(wname.as_ptr(), &mut h, null()) } == 0 {
         return Err(last_error(name));
     }
