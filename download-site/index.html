@@ -142,8 +142,7 @@
   </section>
 
   <footer>
-    <span id="version-line"></span>
-    <a id="releases-link" href="#">All versions</a>
+    <span id="version-line">DragonPrinter by DRAGONCODER</span>
   </footer>
 </main>
 
@@ -151,8 +150,9 @@
   // ---- set this to your GitHub repository ("owner/name"). It must be public.
   const REPO = "peeg16/printer_dek";
 
-  const RELEASES = `https://github.com/${REPO}/releases`;
-  document.getElementById("releases-link").href = RELEASES;
+  // Files are served from this site (/download/<file>, see vercel.json), so
+  // visitors download without leaving the page or seeing GitHub.
+  const fileUrl = (a) => `/download/${encodeURIComponent(a.name)}`;
 
   // Which computer is this?
   function detectOs() {
@@ -180,13 +180,12 @@
   const NAMES = { windows: "Windows", mac: "macOS", linux: "Linux" };
   const mb = (n) => (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + " MB";
 
+  // No release yet (or GitHub unreachable): say so, without links elsewhere.
   function fail() {
-    document.getElementById("main-label").textContent = "See all versions";
-    const btn = document.getElementById("main-btn");
-    btn.href = RELEASES;
-    btn.removeAttribute("aria-disabled");
+    document.getElementById("main-label").textContent = "Download coming soon";
+    document.getElementById("main-meta").textContent = "The installers are being prepared. Please check back shortly.";
     document.querySelectorAll("[data-list]").forEach((ul) => {
-      ul.innerHTML = `<li><a href="${RELEASES}">Download from the releases page</a></li>`;
+      ul.innerHTML = `<li class="note">Coming soon.</li>`;
     });
   }
 
@@ -212,7 +211,8 @@
         pick[key] ??= a;
         const li = document.createElement("li");
         const link = document.createElement("a");
-        link.href = a.browser_download_url;
+        link.href = fileUrl(a);
+        link.setAttribute("download", a.name);
         link.textContent = `${k.label} · ${mb(a.size)}`;
         li.append(link);
         ul.append(li);
@@ -220,13 +220,14 @@
       if (!ul.children.length) ul.innerHTML = `<li class="note">Not available for this version.</li>`;
     }
     const version = (release.tag_name || "").replace(/^v/, "");
-    document.getElementById("version-line").textContent = `Version ${version} · `;
+    document.getElementById("version-line").textContent = `DragonPrinter ${version} by DRAGONCODER`;
     const btn = document.getElementById("main-btn");
     const label = document.getElementById("main-label");
     const meta = document.getElementById("main-meta");
     const a = os && pick[os];
     if (a) {
-      btn.href = a.browser_download_url;
+      btn.href = fileUrl(a);
+      btn.setAttribute("download", a.name);
       label.textContent = `Download for ${NAMES[os]}`;
       meta.textContent = `Version ${version} · ${mb(a.size)} · free`;
     } else {

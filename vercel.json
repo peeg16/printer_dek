@@ -3,5 +3,11 @@
   "framework": null,
   "installCommand": "echo 'download page: nothing to install'",
   "buildCommand": "echo 'download page: nothing to build'",
-  "outputDirectory": "download-site"
+  "outputDirectory": "download-site",
+  "rewrites": [
+    {
+      "source": "/download/:file",
+      "destination": "https://github.com/peeg16/printer_dek/releases/latest/download/:file"
+    }
+  ]
 }
