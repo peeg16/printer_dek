@@ -47,6 +47,46 @@ pub fn local_targets() -> Vec<Ipv4Addr> {
     set.into_iter().collect()
 }
 
+/// Second pass on networks larger than a /24 (common in offices: 10.x/16,
+/// 172.16.x/20…): the rest of the /22 around this computer, i.e. the three
+/// neighbouring /24 blocks. Scanned after the first pass so early results
+/// stay quick.
+pub fn wider_targets() -> Vec<Ipv4Addr> {
+    let mut set = BTreeSet::new();
+    let mut own = BTreeSet::new();
+    if let Ok(ifaces) = if_addrs::get_if_addrs() {
+        for iface in ifaces {
+            if iface.is_loopback() {
+                continue;
+            }
+            if let if_addrs::IfAddr::V4(v4) = iface.addr {
+                own.insert(v4.ip);
+                set.extend(wider_hosts(v4.ip, v4.netmask));
+            }
+        }
+    }
+    set.into_iter().filter(|ip| !own.contains(ip)).take(MAX_TARGETS).collect()
+}
+
+/// The /22 around `ip` minus its own /24, only when the network itself is
+/// larger than a /24 (else those addresses aren't on this network).
+pub fn wider_hosts(ip: Ipv4Addr, netmask: Ipv4Addr) -> Vec<Ipv4Addr> {
+    let prefix = u32::from(netmask).count_ones();
+    if !ip.is_private() || prefix >= 24 {
+        return vec![];
+    }
+    let wide = prefix.max(22);
+    let mask = u32::MAX << (32 - wide);
+    let net = u32::from(ip) & mask;
+    let broadcast = net | !mask;
+    let own24 = u32::from(ip) & 0xFFFF_FF00;
+    (net + 1..broadcast)
+        .filter(|h| h & 0xFFFF_FF00 != own24)
+        .map(Ipv4Addr::from)
+        .filter(|h| scannable(*h))
+        .collect()
+}
+
 /// Host addresses of `ip`'s subnet, excluding `ip` itself. Networks larger
 /// than a /24 are narrowed to the /24 around `ip` so a scan stays a few
 /// seconds long. Public addresses return nothing: we never scan the internet.
@@ -178,7 +218,9 @@ pub fn targets(extra: &[String]) -> (Vec<Ipv4Addr>, Vec<String>) {
             }
         }
     };
-    // Neighbours and the user's ranges first: they are few and most likely printers.
+    // Devices Windows found over WSD, neighbours and the user's ranges first:
+    // they are few and most likely printers.
+    add(crate::installed::wsd_addresses());
     add(arp_neighbors());
     for r in extra.iter().filter(|r| !r.trim().is_empty()) {
         match parse_range(r) {

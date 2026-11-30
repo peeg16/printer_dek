@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>DragonPrinter Locations</title>
+<link rel="icon" href="logo.png">
+<style>
+  /* Admin: locations of the cloud relay and their keys. Needs ADMIN_KEY. */
+  :root {
+    --bg: #f6f7f9; --surface: #fff; --surface-2: #f0f2f5; --text: #14171c; --muted: #5a6270;
+    --line: #e2e5ea; --accent: #c2410c; --accent-text: #fff; --ok: #15803d; --bad: #b91c1c;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0f1115; --surface: #171a20; --surface-2: #1e222a; --text: #eef0f3; --muted: #9aa3b0;
+      --line: #2a2f38; --accent: #fb7a3c; --accent-text: #1b0d04; --ok: #4ade80; --bad: #f87171;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 24px 16px 48px; }
+  header { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; }
+  header img { width: 32px; height: 32px; }
+  h1 { font-size: 24px; margin: 0; }
+  h2 { font-size: 18px; margin: 0 0 12px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 18px; margin-bottom: 16px; }
+  .muted { color: var(--muted); }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  input { font: inherit; padding: 9px 12px; border-radius: 9px; border: 1px solid var(--line); background: var(--bg); color: var(--text); min-width: 0; flex: 1; }
+  button { font: 600 14px system-ui, sans-serif; padding: 9px 16px; border-radius: 9px; border: 0; background: var(--accent); color: var(--accent-text); cursor: pointer; }
+  button.ghost { background: var(--surface-2); color: var(--text); }
+  button.danger { background: none; color: var(--bad); padding: 6px 8px; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  button:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .msg { margin: 10px 0 0; font-weight: 500; }
+  .msg.bad { color: var(--bad); }
+  .msg.ok { color: var(--ok); }
+  .loc { border-top: 1px solid var(--line); padding: 14px 0; }
+  .loc:first-child { border-top: 0; padding-top: 0; }
+  .loc-head { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; }
+  .loc-head b { font-size: 16px; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); margin-right: 4px; }
+  .dot.on { background: var(--ok); }
+  .keys { display: grid; gap: 8px; margin-top: 10px; }
+  .key { display: grid; grid-template-columns: 150px minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+  .key span { color: var(--muted); font-size: 13px; }
+  code { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--surface-2); padding: 6px 8px; border-radius: 7px; overflow-wrap: anywhere; }
+  pre { font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--surface-2); padding: 12px; border-radius: 9px; overflow-x: auto; margin: 8px 0 0; }
+  details summary { cursor: pointer; color: var(--accent); font-weight: 600; margin-top: 10px; }
+  @media (max-width: 600px) { .key { grid-template-columns: 1fr auto; } .key span { grid-column: 1 / -1; } }
+</style>
+</head>
+<body>
+<main>
+  <header><img src="logo.png" alt=""><h1>DragonPrinter locations</h1></header>
+
+  <div class="card" id="login">
+    <h2>Sign in</h2>
+    <p class="muted">Enter the admin key (the <code>ADMIN_KEY</code> set in the Vercel project).</p>
+    <form class="row" id="login-form">
+      <input id="admin-key" type="password" autocomplete="current-password" placeholder="Admin key" aria-label="Admin key">
+      <button type="submit">Sign in</button>
+    </form>
+    <p class="msg bad" id="login-msg" hidden></p>
+  </div>
+
+  <div id="app" hidden>
+    <div class="card">
+      <h2>Add a location</h2>
+      <p class="muted">One per shop or office that has a printer. You get two keys: one for the POS, one to paste into DragonPrinter at that location.</p>
+      <form class="row" id="add-form">
+        <input id="loc-name" placeholder="Location name, e.g. Main shop" aria-label="Location name" maxlength="80">
+        <button type="submit">Add location</button>
+      </form>
+      <p class="msg" id="add-msg" hidden></p>
+    </div>
+
+    <div class="card">
+      <div class="row" style="justify-content: space-between; margin-bottom: 8px;">
+        <h2 style="margin: 0;">Locations</h2>
+        <button class="ghost" id="refresh" type="button">Refresh</button>
+      </div>
+      <div id="list"><p class="muted">Loading…</p></div>
+    </div>
+
+    <div class="card">
+      <h2>How the POS sends a bill</h2>
+      <p class="muted">Send the bill (PDF, JPEG or PNG) with the location's POS key. DragonPrinter at that location prints it within seconds.</p>
+      <pre id="example"></pre>
+      <p class="muted" style="margin-top: 10px;">Answer: <code>{"ok": true, "id": "…", "state": "queued"}</code>. Check later with <code>GET /api/status?id=…</code> (same key): <code>queued</code>, <code>printing</code>, <code>printed</code>, <code>failed</code> or <code>canceled</code>.</p>
+    </div>
+  </div>
+</main>
+
+<script>
+  const ORIGIN = location.origin;
+  let adminKey = "";
+  try { adminKey = sessionStorage.getItem("dp-admin") || ""; } catch {}
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+  $("example").textContent =
+`curl -X POST "${ORIGIN}/api/print?name=Bill%201042&copies=1" \\
+  -H "X-Api-Key: <POS key>" \\
+  -H "Content-Type: application/pdf" \\
+  --data-binary @bill.pdf
+
+# or from a web POS:
+await fetch("${ORIGIN}/api/print?name=Bill%201042", {
+  method: "POST",
+  headers: { "X-Api-Key": "<POS key>", "Content-Type": "application/pdf" },
+  body: pdfBlob,
+});`;
+
+  async function call(method, path, body) {
+    const r = await fetch(`${ORIGIN}${path}`, {
+      method,
+      headers: { "X-Admin-Key": adminKey, "Content-Type": "application/json" },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const out = await r.json().catch(() => ({}));
+    if (!r.ok || out.ok === false) throw Object.assign(new Error(out.message || `Error ${r.status}`), { status: r.status });
+    return out;
+  }
+
+  function show(el, text, kind) {
+    el.textContent = text;
+    el.className = `msg ${kind || ""}`;
+    el.hidden = !text;
+  }
+
+  async function copy(text, btn) {
+    try { await navigator.clipboard.writeText(text); btn.textContent = "Copied"; }
+    catch { btn.textContent = "Select it"; }
+    setTimeout(() => (btn.textContent = "Copy"), 1500);
+  }
+
+  function when(ms) {
+    if (!ms) return "never connected";
+    const s = Math.round((Date.now() - ms) / 1000);
+    if (s < 60) return "online now";
+    if (s < 3600) return `last seen ${Math.round(s / 60)} min ago`;
+    return `last seen ${new Date(ms).toLocaleString()}`;
+  }
+
+  function render(locations) {
+    const list = $("list");
+    if (!locations.length) return void (list.innerHTML = `<p class="muted">No locations yet. Add the first one above.</p>`);
+    list.innerHTML = locations.map((l) => {
+      const online = l.lastSeen && Date.now() - l.lastSeen < 60000;
+      return `<div class="loc" data-id="${esc(l.id)}">
+        <div class="loc-head">
+          <b>${esc(l.name)}</b>
+          <span class="muted"><span class="dot ${online ? "on" : ""}"></span>${esc(when(l.lastSeen))}</span>
+          ${l.waiting ? `<span class="muted">· ${l.waiting} bill(s) waiting</span>` : ""}
+          <button class="danger" data-del="${esc(l.id)}" data-name="${esc(l.name)}" type="button" style="margin-left:auto">Delete</button>
+        </div>
+        <div class="keys">
+          <div class="key"><span>Connection key<br>(paste in DragonPrinter)</span><code>${esc(l.agentKey)}</code><button class="ghost" data-copy="${esc(l.agentKey)}" type="button">Copy</button></div>
+          <div class="key"><span>POS key<br>(for the POS / X-Api-Key)</span><code>${esc(l.posKey)}</code><button class="ghost" data-copy="${esc(l.posKey)}" type="button">Copy</button></div>
+        </div>
+      </div>`;
+    }).join("");
+  }
+
+  async function load() {
+    try {
+      render((await call("GET", "/api/locations")).locations);
+    } catch (e) {
+      if (e.status === 401) return signOut(e.message);
+      $("list").innerHTML = `<p class="msg bad">${esc(e.message)}</p>`;
+    }
+  }
+
+  function signOut(message) {
+    adminKey = "";
+    try { sessionStorage.removeItem("dp-admin"); } catch {}
+    $("app").hidden = true;
+    $("login").hidden = false;
+    show($("login-msg"), message || "", "bad");
+  }
+
+  async function signIn(key) {
+    adminKey = key;
+    try {
+      const out = await call("GET", "/api/locations");
+      try { sessionStorage.setItem("dp-admin", key); } catch {}
+      $("login").hidden = true;
+      $("app").hidden = false;
+      render(out.locations);
+    } catch (e) {
+      signOut(e.status === 401 ? "Wrong admin key." : e.message);
+    }
+  }
+
+  $("login-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const k = $("admin-key").value.trim();
+    if (k) signIn(k);
+  });
+
+  $("add-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const name = $("loc-name").value.trim();
+    if (!name) return;
+    try {
+      const out = await call("POST", "/api/locations", { name });
+      $("loc-name").value = "";
+      show($("add-msg"), `Added ${out.location.name}. Paste its connection key into DragonPrinter there (Auto print → Connect a POS on another network).`, "ok");
+      load();
+    } catch (err) {
+      show($("add-msg"), err.message, "bad");
+    }
+  });
+
+  $("refresh").addEventListener("click", load);
+
+  $("list").addEventListener("click", async (e) => {
+    const c = e.target.closest("[data-copy]");
+    if (c) return copy(c.dataset.copy, c);
+    const d = e.target.closest("[data-del]");
+    if (d && confirm(`Delete ${d.dataset.name}? Its keys stop working right away.`)) {
+      try { await call("DELETE", `/api/locations?id=${encodeURIComponent(d.dataset.del)}`); load(); }
+      catch (err) { alert(err.message); }
+    }
+  });
+
+  if (adminKey) signIn(adminKey);
+  setInterval(() => { if (!$("app").hidden) load(); }, 30000);
+</script>
+</body>
+</html>

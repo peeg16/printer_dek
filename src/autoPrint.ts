@@ -95,7 +95,21 @@ export interface AutoPrintSettings {
 	queues: Record<QueueId, PrinterProfile | null>;
 	/** Hold documents from POS/other programs on the "POS jobs" page until someone presses Print. */
 	askBeforePrint: boolean;
+	/** Bills from a POS on another network, through the cloud relay. */
+	cloud: CloudSettings;
 }
+
+/** The cloud relay: this location's DragonPrinter collects bills from it. */
+export interface CloudSettings {
+	enabled: boolean;
+	/** The relay's address, e.g. https://your-site.vercel.app */
+	server: string;
+	/** This location's connection key (starts with dp_). */
+	key: string;
+}
+
+/** The relay that also serves the download page. */
+export const DEFAULT_CLOUD_SERVER = 'https://printerdek-c545.vercel.app';
 
 export const DEFAULT_PORT = 5051;
 export const DEFAULT_VIRTUAL_PORT = 8631;
@@ -216,6 +230,7 @@ export function loadAutoPrint(): AutoPrintSettings {
 		virtualPort: saved.virtualPort ?? DEFAULT_VIRTUAL_PORT,
 		queues,
 		askBeforePrint: saved.askBeforePrint ?? false,
+		cloud: { enabled: false, server: DEFAULT_CLOUD_SERVER, key: '', ...saved.cloud },
 	};
 	if (!s.apiKey || !saved.queues) {
 		s.apiKey ||= newApiKey();

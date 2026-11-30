@@ -30,6 +30,7 @@ import ScanView from "./views/Scan";
 import CloseGuard from "./CloseGuard";
 import AutoPrint from "./views/AutoPrint";
 import PosJobsDialog from "./views/PosJobs";
+import { startCloud } from "./cloud";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { loadAutoPrint, receiveRemoteJob, serviceConfig, WaitingJob } from "./autoPrint";
 import { forgetManual, loadManual, loadRanges, rememberManual, saveRanges, scanExtras } from "./searchPrefs";
@@ -137,6 +138,8 @@ function Shell() {
         snack(t("auto.virtualFailed", { detail: toAppError(e).message }), { kind: "error" });
         api.virtualStatus().then(setVirtualStatus, () => {});
       });
+    // Bills from a POS on another network (cloud relay) come in as remote jobs too.
+    const stopCloud = startCloud();
     const un = listen<RemoteJob>("remote-job", (e) => {
       const job = e.payload;
       remoteQueue.current = remoteQueue.current.then(async () => {
@@ -160,6 +163,7 @@ function Shell() {
     });
     return () => {
       un.then((f) => f());
+      stopCloud();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

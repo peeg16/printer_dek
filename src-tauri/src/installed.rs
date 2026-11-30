@@ -117,6 +117,50 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// Windows: addresses of network devices Windows added through WSD (Web
+/// Services for Devices). Their printer ports have no IP (`WSD-…`), so the
+/// queue list above misses them; Windows keeps each device's address in the
+/// device registry. The network scan tries these first, so the printer is
+/// checked and named like any other find. Empty elsewhere.
+pub fn wsd_addresses() -> Vec<std::net::Ipv4Addr> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let script = "Get-ChildItem 'HKLM:\\SYSTEM\\CurrentControlSet\\Enum\\SWD\\DAFWSDProvider' -ErrorAction SilentlyContinue | \
+            ForEach-Object { (Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue).LocationInformation }";
+        let Ok(out) = Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", script])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+        else {
+            return vec![];
+        };
+        let found = parse_wsd(&String::from_utf8_lossy(&out.stdout));
+        eprintln!("[installed] {} WSD device address(es)", found.len());
+        found
+    }
+    #[cfg(not(windows))]
+    {
+        vec![]
+    }
+}
+
+/// Private IPv4 hosts in WSD location lines such as
+/// `http://<printer-address>:3911/` (IPv6 is skipped). Used on Windows only.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn parse_wsd(out: &str) -> Vec<std::net::Ipv4Addr> {
+    let mut ips: Vec<std::net::Ipv4Addr> = out
+        .lines()
+        .filter_map(|l| reqwest::Url::parse(l.trim()).ok())
+        .filter_map(|u| u.host_str()?.parse::<std::net::Ipv4Addr>().ok())
+        .filter(|ip| ip.is_private() || ip.is_link_local())
+        .collect();
+    ips.sort();
+    ips.dedup();
+    ips
+}
+
 pub fn from_cups_queue(queue: &str, uri: &str) -> Discovered {
     let name = dnssd_instance(uri).unwrap_or_else(|| queue.replace('_', " ").trim().to_string());
     match uri_host(uri) {
@@ -144,7 +188,7 @@ fn entry(host: String, name: String, ipp_resource: Option<String>) -> Discovered
 mod tests {
     use super::*;
 
-    const LPSTAT: &str = "device for HP_LaserJet_Pro_MFP_M126nw_DAE2C8_: dnssd://HP%20LaserJet%20Pro%20MFP%20M126nw%5BDAE2C8%5D._ipp._tcp.local./?uuid=bd219721\n\
+    const LPSTAT:&str = "device for HP_LaserJet_Pro_MFP_M126nw_DAE2C8_: dnssd://HP%20LaserJet%20Pro%20MFP%20M126nw%5BDAE2C8%5D._ipp._tcp.local./?uuid=bd219721\n\
 device for Office: ipp://192.168.0.50/ipp/print\n\
 device for Label: usb://Zebra/ZD420?serial=123\n\
 device for Raw: socket://10.0.0.9:9100\n";

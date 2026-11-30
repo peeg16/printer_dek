@@ -160,6 +160,20 @@ async fn discover_printers(
                     add_found(&app, &found, vec![d]);
                 }
             }
+            // Second pass on large office networks: the neighbouring /24 blocks.
+            let wider = netscan::wider_targets();
+            if wider.is_empty() {
+                return;
+            }
+            eprintln!("[netscan] second pass: {} address(es) around this network", wider.len());
+            let hits = tauri::async_runtime::spawn_blocking(move || netscan::scan(wider)).await.unwrap_or_default();
+            eprintln!("[netscan] second pass: {} with printer ports open", hits.len());
+            let named: Vec<_> = hits.into_iter().map(|h| tauri::async_runtime::spawn(describe_hit(h))).collect();
+            for task in named {
+                if let Ok(Some(d)) = task.await {
+                    add_found(&app, &found, vec![d]);
+                }
+            }
         })
     };
 
@@ -780,6 +794,33 @@ fn remote_job_finish(state: State<'_, AppState>, id: u64, outcome: service::Outc
     state.service.finish(id, outcome)
 }
 
+/// A bill from the cloud relay (a POS on another network): it goes through
+/// the same path as the print service (default printer, the bell when it
+/// needs a choice) and answers once printed, failed or canceled.
+#[tauri::command]
+async fn cloud_submit(
+    app: AppHandle,
+    document: String,
+    name: String,
+    copies: Option<u32>,
+    pages: Option<String>,
+    queue: Option<String>,
+    from: String,
+) -> Result<service::Outcome> {
+    use base64::Engine;
+    let doc = base64::engine::general_purpose::STANDARD
+        .decode(document.trim())
+        .map_err(|_| Error::Protocol("cloud job: document is not base64".into()))?;
+    let job = service::Job { doc, name, copies, queue: service::queue_name(queue.as_deref()), pages };
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = tauri::Manager::state::<AppState>(&app);
+        state.service.submit(&app, job, from)
+    })
+    .await
+    .map_err(blocking_err)?
+    .map_err(Error::Protocol)
+}
+
 /// State of a print job on the printer.
 #[tauri::command]
 async fn print_job_status(host: String, resource: String, job_id: i32) -> Result<ipp::JobStatus> {
@@ -838,6 +879,7 @@ pub fn run() {
             virtual_status,
             remote_job_take,
             remote_job_finish,
+            cloud_submit,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

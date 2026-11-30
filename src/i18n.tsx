@@ -114,6 +114,22 @@ const en = {
 		printFailed: "Couldn't print {name}: {detail}. Open the bell to pick another printer.",
 		holdFailed: "Couldn't receive {name}: {detail}",
 	},
+	cloud: {
+		title: 'Connect a POS on another network',
+		hint: 'For a POS that isn\'t on this network (a cloud POS, another office): it sends bills to the DragonPrinter server, and this computer collects and prints them. Ask your administrator for this location\'s connection key.',
+		key: 'Connection key',
+		keyHint: 'Starts with dp_. One per location.',
+		server: 'Server',
+		serverHint: 'Leave as it is unless your administrator gives you another address.',
+		connect: 'Connect',
+		disconnect: 'Disconnect',
+		connected: 'Connected as {name}. Bills sent to this location now print here.',
+		connectFailed: 'Couldn\'t connect: {detail}',
+		connecting: 'Connecting…',
+		on: 'Connected as {name} · checked {time}',
+		offline: 'Can\'t reach the server, retrying: {detail}',
+		printed: '{n} bill(s) printed',
+	},
 	auto: {
 		title: 'Auto print',
 		subtitle:

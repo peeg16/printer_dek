@@ -2831,3 +2831,14 @@ dialog.dialog[open] {
 .welcome-head .pos-bell {
   margin-top: 6px;
 }
+
+/* ------------------------------------------------------------ cloud connection */
+.cloud-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 12px;
+  font-weight: 500;
+}
+.cloud-state.ok { color: var(--primary); }
+.cloud-state.bad { color: var(--error); }

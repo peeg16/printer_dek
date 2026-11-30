@@ -22,6 +22,7 @@ const settings = (q: Partial<AutoPrintSettings['queues']>): AutoPrintSettings =>
 	virtualPort: 8631,
 	queues: { documents: null, receipts: null, ...q },
 	askBeforePrint: true,
+	cloud: { enabled: false, server: '', key: '' },
 });
 
 describe('printerChoices', () => {

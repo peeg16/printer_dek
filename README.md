@@ -75,7 +75,46 @@ await fetch("http://localhost:5051/print?name=Bill%201042", {
 - JSON is accepted too: `{"document": "<base64 PDF>", "name": "Bill 1042", "copies": 1}`.
 - `GET /health` answers `{"ok": true}` when DragonPrinter is running.
 - Requests must come from the shop network (the POS page in the shop's
-  browser, or a POS app on a shop computer). A cloud server cannot reach it.
+  browser, or a POS app on a shop computer). For a POS anywhere else, use
+  Option C.
+
+**Option C — POS on another network (cloud relay).** For a cloud POS, another
+office, or a printer behind another router. The POS sends the bill to the
+DragonPrinter server; DragonPrinter at the printer's location collects it
+(outgoing HTTPS only: no router, firewall or VPN setup) and prints it with the
+same default-printer and bell flow.
+
+```
+POS (anywhere) ──► https://<your-site>/api/print ◄── DragonPrinter at the shop ──► printer
+```
+
+1. Open `https://<your-site>/admin.html`, add the location (e.g. "Main shop").
+   It gets a **connection key** (`dp_…`) and a **POS key** (`pos_…`).
+2. At that location: DragonPrinter → **Auto print** → **Connect a POS on
+   another network** → paste the connection key → **Connect**.
+3. The POS sends bills with the POS key:
+
+```sh
+curl -X POST "https://<your-site>/api/print?name=Bill%201042&copies=1" \
+  -H "X-Api-Key: <POS key>" \
+  -H "Content-Type: application/pdf" \
+  --data-binary @bill.pdf
+# → {"ok":true,"id":"…","state":"queued"}
+# GET /api/status?id=… (same key) → queued | printing | printed | failed | canceled
+```
+
+JSON works too: `{"document": "<base64>", "name": "Bill 1042", "copies": 1}`.
+Bills up to 700 KB. A bill waits up to 24 hours for DragonPrinter to collect it.
+
+### Cloud relay: one-time server setup (Vercel)
+
+1. Vercel project → **Storage** → **Create** → **Upstash for Redis** (free) →
+   connect it to this project. This adds `KV_REST_API_URL` / `KV_REST_API_TOKEN`.
+2. Vercel project → **Settings → Environment Variables** → add `ADMIN_KEY` with
+   a long random secret (it signs you in to `/admin.html`).
+3. **Settings → Build and Deployment → Root Directory**: leave it empty (the
+   repository root), so the `api/` functions deploy next to the download page.
+4. Redeploy. `https://<your-site>/api/health` shows `"storage": true, "admin": true`.
 
 ## Features
 
@@ -125,7 +164,9 @@ links to the latest release.
 | `src-tauri/src/ippserver.rs` | Virtual network printer (IPP / AirPrint) |
 | `src-tauri/src/escpos.rs` | Thermal receipt printers |
 | `src-tauri/src/ipp.rs` | Printing to network printers |
-| `download-site/` | Download page |
+| `download-site/` | Download page; `admin.html` manages cloud locations |
+| `api/` | Cloud relay (Vercel functions): `print`, `pull`, `done`, `status`, `locations`, `health` |
+| `src/cloud.ts`, `src/views/CloudCard.tsx` | DragonPrinter's side of the cloud relay |
 
 ## License
 

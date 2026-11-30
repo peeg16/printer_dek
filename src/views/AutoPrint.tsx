@@ -17,6 +17,7 @@ import { useSnackbar } from "../snackbar";
 import { A4, Darkness, Orientation, papersFrom, ScaleMode } from "../printing";
 import { Align } from "../raster";
 import PrintPreview from "./PrintPreview";
+import CloudCard from "./CloudCard";
 import {
   AutoPrintSettings,
   dotsFor,
@@ -185,6 +186,9 @@ export default function AutoPrint({
           onChange={(e) => update({ askBeforePrint: e.target.checked })}
         />
       </label>
+
+      {/* ---- a POS on another network: through the cloud relay */}
+      <CloudCard />
 
       {/* ---- way in 1: virtual printers (web POS, any app that prints) */}
       <label className={virtualStatus?.running ? "toggle-card" : "toggle-card off"}>
