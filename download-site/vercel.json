@@ -6,6 +6,14 @@
   "outputDirectory": ".",
   "rewrites": [
     {
+      "source": "/download/:tag/:file",
+      "destination": "https://github.com/peeg16/dragonprinter-releases/releases/download/:tag/:file"
+    },
+    {
+      "source": "/dl/:tag/:file",
+      "destination": "https://github.com/peeg16/printer_dek/releases/download/:tag/:file"
+    },
+    {
       "source": "/download/:file",
       "destination": "https://github.com/peeg16/dragonprinter-releases/releases/latest/download/:file"
     },

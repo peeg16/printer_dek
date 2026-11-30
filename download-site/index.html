@@ -254,7 +254,10 @@
     { repo: "peeg16/printer_dek", path: "/dl/" },
   ];
   let base = SOURCES[0].path;
-  const fileUrl = (a) => `${base}${encodeURIComponent(a.name)}`;
+  // Links name the exact version (/download/v1.0.1/<file>), so a page loaded
+  // before a newer release still downloads the file it shows.
+  let tag = "";
+  const fileUrl = (a) => `${base}${encodeURIComponent(tag)}/${encodeURIComponent(a.name)}`;
 
   const NAMES = { windows: "Windows", mac: "macOS", linux: "Linux" };
 
@@ -379,6 +382,7 @@
     const releases = await fetchReleases();
     if (!releases.length) return noRelease();
     const latest = releases[0];
+    tag = latest.tag_name;
     const version = latest.tag_name.replace(/^v/, "");
     const assets = latest.assets || [];
 
