@@ -1,6 +1,6 @@
 [package]
 name = "dragonprinter"
-version = "0.1.2"
+version = "1.0.0"
 description = "Cross-platform manager for HP LEDM/eSCL printers"
 authors = ["DRAGONCODER", "Simone"]
 license = "MIT"
