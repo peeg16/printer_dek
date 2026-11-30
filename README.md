@@ -20,6 +20,12 @@ Get the installer for your computer from the download page or from
 
 The installers are not code-signed yet, so the first start shows a warning:
 
+- **macOS without the warning**: paste this in Terminal instead of using the
+  `.dmg`. It installs DragonPrinter in Applications and opens it:
+
+  ```sh
+  curl -fsSL https://<your-download-site>/install-mac.sh | bash
+  ```
 - **Windows**: SmartScreen → **More info** → **Run anyway**.
 - **macOS**: if it says *"DragonPrinter" Not Opened*, click **Done**, then
   **System Settings → Privacy & Security** → scroll down → **Open Anyway** →
