@@ -57,6 +57,14 @@ let nextId = 1;
 let pages: PageView[] = [];
 let awaitingBacks: number | null = null;
 let jobCounter = 0;
+let mockDensity = 3;
+let mockService: { running: boolean; address: string | null } = { running: false, address: null };
+let mockVirtual: { running: boolean; port: number | null; urls: string[]; advertised: boolean } = {
+  running: false,
+  port: null,
+  urls: [],
+  advertised: false,
+};
 let scanProgress: { phase: string; pages: number } | null = null;
 const view = (): SessionView => ({ pages, awaitingBacks });
 if (q.has("pages") || q.has("flip")) {
@@ -96,8 +104,8 @@ const accounts = [
 let s2e = {
   enabled: true,
   defaultBodyEnabled: true,
-  subject: "Scansione",
-  body: "Documento scansionato in allegato.",
+  subject: "Scan",
+  body: "Scanned document attached.",
   mediaSize: "a4",
   color: "color",
   fileType: "pdf",
@@ -109,8 +117,14 @@ mockIPC(
   async (cmd, args) => {
     const a = (args ?? {}) as Record<string, unknown>;
     switch (cmd) {
-      case "system_locale":
-        return "en-US";
+      case "printer_reach":
+        await wait(400);
+        // Demo: every other printer answers, at made-up speeds.
+        return (a.hosts as string[]).map((host, i) => ({
+          host,
+          online: i % 3 !== 2,
+          ms: i % 3 !== 2 ? 2 + i * 7 : null,
+        }));
       case "discover_printers":
         await wait(1500);
         return [
@@ -122,6 +136,7 @@ mockIPC(
             printer: true,
             esclRoot: "eSCL",
             ippResource: "ipp/print",
+            sources: ["bonjour", "network", "installed"],
           },
           {
             host: "DeskJet-3700.local",
@@ -131,6 +146,38 @@ mockIPC(
             printer: true,
             esclRoot: "eSCL",
             ippResource: "ipp/print",
+            sources: ["bonjour"],
+          },
+          {
+            host: "192.168.1.60",
+            name: "Brother HL-L2350DW series",
+            addresses: ["192.168.1.60"],
+            scanner: false,
+            printer: true,
+            esclRoot: null,
+            ippResource: null,
+            sources: ["network"],
+          },
+          {
+            host: "localhost",
+            name: "Zebra ZD420",
+            addresses: [],
+            scanner: false,
+            printer: true,
+            esclRoot: null,
+            ippResource: "printers/Zebra_ZD420",
+            sources: ["installed"],
+          },
+          {
+            host: "192.168.1.70",
+            name: "192.168.1.70",
+            addresses: ["192.168.1.70"],
+            scanner: false,
+            printer: true,
+            esclRoot: null,
+            ippResource: null,
+            sources: ["network"],
+            rawOnly: true,
           },
         ];
       case "probe_device":
@@ -265,7 +312,49 @@ mockIPC(
           media: ["na_letter_8.5x11in", "na_legal_8.5x14in", "iso_a4_210x297mm", "iso_a5_148x210mm", "custom_max_8.5x14in"],
           mediaDefault: "iso_a4_210x297mm",
           copiesMax: 999,
+          rasterDpi: 600,
+          qualityHigh: true,
+          optimizeText: true,
         };
+      case "print_raster":
+        await wait(800);
+        jobCounter++;
+        console.log("[mock] raster print", (args as unknown as Uint8Array).length, "bytes");
+        return jobCounter;
+      case "printer_density":
+        return { level: mockDensity, levels: [1, 2, 3, 4, 5] };
+      case "printer_density_set":
+        await wait(400);
+        mockDensity = Number(a.level);
+        return { level: mockDensity, levels: [1, 2, 3, 4, 5] };
+      case "service_start": {
+        const c = a.config as { port: number; allowLan: boolean };
+        mockService = { running: true, address: `${c.allowLan ? "0.0.0.0" : "127.0.0.1"}:${c.port}` };
+        return mockService;
+      }
+      case "service_stop":
+        mockService = { running: false, address: null };
+        return mockService;
+      case "service_status":
+        return mockService;
+      case "virtual_start":
+        mockVirtual = {
+          running: true,
+          port: Number(a.port),
+          urls: ["receipt", "print"].map((q) => `ipp://192.168.1.10:${a.port}/ipp/${q}`),
+          advertised: true,
+        };
+        return mockVirtual;
+      case "virtual_stop":
+        mockVirtual = { running: false, port: null, urls: [], advertised: false };
+        return mockVirtual;
+      case "virtual_status":
+        return mockVirtual;
+      case "print_raw":
+      case "print_driver":
+        await wait(500);
+        console.log("[mock] escpos", (args as unknown as Uint8Array).length, "bytes");
+        return null;
       case "print_job_status": {
         // `?abort`: the printer throws the first job away, like the M276n with some PDFs.
         const aborted = q.has("abort") && a.jobId === 42;

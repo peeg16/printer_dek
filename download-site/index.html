@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Download DragonPrinter</title>
+<meta name="description" content="DragonPrinter for Windows, macOS and Linux: print POS bills and documents on any network printer, no drivers.">
+<link rel="icon" href="logo.png">
+<style>
+  /*
+   * Download page for DragonPrinter. Static: deploy this folder as is
+   * (Vercel, Netlify, any web host). The buttons always point at the newest
+   * GitHub release; set REPO below to your repository.
+   */
+  :root {
+    --bg: #f7f8fa;
+    --surface: #ffffff;
+    --text: #15181d;
+    --muted: #5b6370;
+    --line: #e3e6eb;
+    --accent: #c2410c;
+    --accent-text: #ffffff;
+    --accent-soft: #fff1e8;
+    --radius: 14px;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #101216;
+      --surface: #181b21;
+      --text: #eef0f3;
+      --muted: #9aa3b0;
+      --line: #2a2f37;
+      --accent: #fb7a3c;
+      --accent-text: #1a0d05;
+      --accent-soft: #2a1a10;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 880px; margin: 0 auto; padding: 56px 20px 40px; }
+  .hero { display: grid; justify-items: center; text-align: center; gap: 12px; }
+  .hero img { width: 88px; height: 88px; }
+  h1 { font-size: clamp(30px, 6vw, 44px); line-height: 1.15; margin: 4px 0 0; letter-spacing: -0.02em; }
+  .tagline { color: var(--muted); font-size: 18px; max-width: 34em; margin: 0; }
+  .cta { margin-top: 20px; display: grid; justify-items: center; gap: 10px; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 10px;
+    padding: 14px 26px; border-radius: 999px;
+    background: var(--accent); color: var(--accent-text);
+    font-weight: 650; font-size: 17px; text-decoration: none;
+    box-shadow: 0 6px 20px color-mix(in srgb, var(--accent) 30%, transparent);
+  }
+  .btn:hover { filter: brightness(1.06); }
+  .btn:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+  .btn svg { width: 20px; height: 20px; flex: none; }
+  .btn[aria-disabled="true"] { opacity: 0.6; pointer-events: none; }
+  .meta { color: var(--muted); font-size: 14px; min-height: 1.5em; }
+  section { margin-top: 56px; }
+  h2 { font-size: 20px; margin: 0 0 16px; }
+  .platforms { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+  .card {
+    background: var(--surface); border: 1px solid var(--line);
+    border-radius: var(--radius); padding: 18px;
+  }
+  .card h3 { margin: 0 0 4px; font-size: 17px; }
+  .card p { margin: 0 0 12px; color: var(--muted); font-size: 14px; }
+  .card ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .card a { color: var(--accent); font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
+  .card a:hover { text-decoration: underline; }
+  .card.mine { border-color: var(--accent); background: var(--accent-soft); }
+  ol.steps { margin: 0; padding: 0; list-style: none; counter-reset: s; display: grid; gap: 12px; }
+  ol.steps li {
+    counter-increment: s; position: relative;
+    background: var(--surface); border: 1px solid var(--line);
+    border-radius: var(--radius); padding: 14px 16px 14px 56px;
+  }
+  ol.steps li::before {
+    content: counter(s); position: absolute; left: 16px; top: 14px;
+    width: 26px; height: 26px; border-radius: 50%;
+    display: grid; place-items: center;
+    background: var(--accent); color: var(--accent-text); font-weight: 700; font-size: 14px;
+  }
+  ol.steps b { display: block; }
+  ol.steps span { color: var(--muted); font-size: 14px; }
+  .note { font-size: 14px; color: var(--muted); }
+  code { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--line); padding: 1px 5px; border-radius: 5px; }
+  footer { margin-top: 56px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; text-align: center; }
+  footer a { color: inherit; }
+</style>
+</head>
+<body>
+<main>
+  <div class="hero">
+    <img src="logo.png" alt="" width="88" height="88">
+    <h1>DragonPrinter</h1>
+    <p class="tagline">Print POS bills and documents on any network printer. No drivers, no vendor software.</p>
+    <div class="cta">
+      <a id="main-btn" class="btn" href="#all" aria-disabled="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16"/></svg>
+        <span id="main-label">Looking for the latest version…</span>
+      </a>
+      <div class="meta" id="main-meta"></div>
+    </div>
+  </div>
+
+  <section id="all" aria-labelledby="all-h">
+    <h2 id="all-h">All downloads</h2>
+    <div class="platforms">
+      <div class="card" data-os="windows">
+        <h3>Windows</h3>
+        <p>Windows 10 and 11</p>
+        <ul data-list="windows"><li class="note">Loading…</li></ul>
+      </div>
+      <div class="card" data-os="mac">
+        <h3>macOS</h3>
+        <p>Apple silicon and Intel</p>
+        <ul data-list="mac"><li class="note">Loading…</li></ul>
+      </div>
+      <div class="card" data-os="linux">
+        <h3>Linux</h3>
+        <p>AppImage, Debian/Ubuntu, Fedora</p>
+        <ul data-list="linux"><li class="note">Loading…</li></ul>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="setup-h">
+    <h2 id="setup-h">Set it up at the counter</h2>
+    <ol class="steps">
+      <li><b>Install it on the shop computer</b><span>The computer on the same network as the printer. Open the file you downloaded and follow the installer.</span></li>
+      <li><b>First open</b><span>Windows: if SmartScreen appears, choose “More info” → “Run anyway”. macOS: right-click DragonPrinter in Applications → Open → Open.</span></li>
+      <li><b>Turn on the POS connection</b><span>Open a printer → Auto print → turn on “Virtual printers” (and the print service if your POS sends bills by API).</span></li>
+      <li><b>Print the first bill from the POS</b><span>Choose “DragonPrinter Receipts” as the printer. The bell shows the job: pick your printer and it becomes the default. Every bill after that prints by itself.</span></li>
+    </ol>
+  </section>
+
+  <footer>
+    <span id="version-line"></span>
+    <a id="releases-link" href="#">All versions</a>
+  </footer>
+</main>
+
+<script>
+  // ---- set this to your GitHub repository ("owner/name"). It must be public.
+  const REPO = "peeg16/dragonprinter";
+
+  const RELEASES = `https://github.com/${REPO}/releases`;
+  document.getElementById("releases-link").href = RELEASES;
+
+  // Which computer is this?
+  function detectOs() {
+    const p = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
+    const ua = navigator.userAgent || "";
+    if (/win/i.test(p) || /Windows/.test(ua)) return "windows";
+    if (/mac/i.test(p) || /Mac OS X/.test(ua)) return /iPhone|iPad/.test(ua) ? null : "mac";
+    if (/linux/i.test(p) && !/Android/.test(ua)) return "linux";
+    return null;
+  }
+
+  // Installer files tauri-action attaches to a release, best first.
+  const KINDS = {
+    windows: [
+      { re: /-setup\.exe$/i, label: "Installer (.exe)" },
+      { re: /\.msi$/i, label: "Installer for IT (.msi)" },
+    ],
+    mac: [{ re: /\.dmg$/i, label: "Disk image (.dmg)" }],
+    linux: [
+      { re: /\.AppImage$/i, label: "AppImage" },
+      { re: /\.deb$/i, label: "Debian / Ubuntu (.deb)" },
+      { re: /\.rpm$/i, label: "Fedora / openSUSE (.rpm)" },
+    ],
+  };
+  const NAMES = { windows: "Windows", mac: "macOS", linux: "Linux" };
+  const mb = (n) => (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + " MB";
+
+  function fail() {
+    document.getElementById("main-label").textContent = "See all versions";
+    const btn = document.getElementById("main-btn");
+    btn.href = RELEASES;
+    btn.removeAttribute("aria-disabled");
+    document.querySelectorAll("[data-list]").forEach((ul) => {
+      ul.innerHTML = `<li><a href="${RELEASES}">Download from the releases page</a></li>`;
+    });
+  }
+
+  async function load() {
+    const os = detectOs();
+    if (os) document.querySelector(`.card[data-os="${os}"]`).classList.add("mine");
+    let release;
+    try {
+      const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: "application/vnd.github+json" } });
+      if (!r.ok) throw new Error(r.status);
+      release = await r.json();
+    } catch {
+      return fail();
+    }
+    const assets = release.assets || [];
+    const pick = {};
+    for (const [key, kinds] of Object.entries(KINDS)) {
+      const ul = document.querySelector(`[data-list="${key}"]`);
+      ul.innerHTML = "";
+      for (const k of kinds) {
+        const a = assets.find((x) => k.re.test(x.name) && !/\.sig$/.test(x.name));
+        if (!a) continue;
+        pick[key] ??= a;
+        const li = document.createElement("li");
+        const link = document.createElement("a");
+        link.href = a.browser_download_url;
+        link.textContent = `${k.label} · ${mb(a.size)}`;
+        li.append(link);
+        ul.append(li);
+      }
+      if (!ul.children.length) ul.innerHTML = `<li class="note">Not available for this version.</li>`;
+    }
+    const version = (release.tag_name || "").replace(/^v/, "");
+    document.getElementById("version-line").textContent = `Version ${version} · `;
+    const btn = document.getElementById("main-btn");
+    const label = document.getElementById("main-label");
+    const meta = document.getElementById("main-meta");
+    const a = os && pick[os];
+    if (a) {
+      btn.href = a.browser_download_url;
+      label.textContent = `Download for ${NAMES[os]}`;
+      meta.textContent = `Version ${version} · ${mb(a.size)} · free`;
+    } else {
+      btn.href = "#all";
+      label.textContent = "Choose your computer below";
+      meta.textContent = `Version ${version}`;
+    }
+    btn.removeAttribute("aria-disabled");
+  }
+  load();
+</script>
+</body>
+</html>

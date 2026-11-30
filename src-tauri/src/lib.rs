@@ -1,15 +1,33 @@
+mod bitpages;
+mod bitpdf;
 mod client;
+mod density;
 mod device;
 mod discovery;
 mod error;
 mod escl;
+mod escpos;
+mod installed;
 mod ipp;
+mod ippserver;
+mod labels;
 mod ledm;
+mod link;
+mod netscan;
+mod office;
 mod pdf;
+mod pwg;
+mod rasterin;
+mod reach;
+mod service;
 mod session;
+mod urf;
+#[cfg(windows)]
+mod winprint;
 mod wsscan;
 mod xml;
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -33,6 +51,10 @@ struct AppState {
     /// Two concurrent mDNS browsers on one host disturb each other and
     /// miss slow responders, so discoveries run one at a time.
     discovery: std::sync::Arc<Mutex<()>>,
+    /// Local HTTP print service for other programs.
+    service: service::Service,
+    /// Network printers other devices print to ("DragonPrinter Receipts", …).
+    virtual_printer: ippserver::Virtual,
 }
 
 /// Lock a mutex even if a panic poisoned it: the data (pages, progress)
@@ -45,30 +67,120 @@ fn blocking_err(e: tauri::Error) -> Error {
     Error::Protocol(e.to_string())
 }
 
-/// OS UI language (the webview's navigator.language is unreliable on macOS).
-#[tauri::command]
-fn system_locale() -> Option<String> {
-    sys_locale::get_locale()
-}
-
 // ------------------------------------------------------------- devices
 
-#[tauri::command]
-async fn discover_printers(app: AppHandle, state: State<'_, AppState>) -> Result<Vec<discovery::Discovered>> {
-    let lock = state.discovery.clone();
-    let found = tauri::async_runtime::spawn_blocking(move || {
-        let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
-        discovery::discover(Duration::from_secs(8), |list| {
-            let _ = app.emit("discovery-update", list);
-        })
-    })
-    .await
-    .map_err(blocking_err)?;
-    match &found {
-        Ok(list) => eprintln!("[discovery] {} device(s): {:?}", list.len(), list.iter().map(|d| &d.host).collect::<Vec<_>>()),
-        Err(e) => eprintln!("[discovery] failed: {e}"),
+type Found = std::sync::Arc<Mutex<BTreeMap<String, discovery::Discovered>>>;
+
+/// Fold new finds into the shared list and stream the whole list to the UI.
+fn add_found(app: &AppHandle, found: &Found, list: Vec<discovery::Discovered>) {
+    if list.is_empty() {
+        return;
     }
-    found
+    let snapshot: Vec<_> = {
+        let mut f = lock(found);
+        for d in list {
+            discovery::merge(&mut f, d);
+        }
+        f.values().cloned().collect()
+    };
+    let _ = app.emit("discovery-update", &snapshot);
+}
+
+/// Name a port-scan hit. Port 631 alone also opens on computers and routers,
+/// so an address counts as a printer only if it answers IPP or has port 9100.
+async fn describe_hit(hit: netscan::Hit) -> Option<discovery::Discovered> {
+    let host = hit.ip.to_string();
+    let info = if hit.ipp {
+        tokio::time::timeout(Duration::from_secs(5), ipp::printer_info(&host, None))
+            .await
+            .ok()
+            .and_then(|r| r.ok())
+    } else {
+        None
+    };
+    if info.is_none() && !hit.raw {
+        return None;
+    }
+    let raw_only = info.is_none();
+    let name = info
+        .and_then(|i| i.make_and_model.or(i.name))
+        .unwrap_or_else(|| host.clone());
+    Some(discovery::Discovered {
+        host: host.clone(),
+        name,
+        addresses: vec![host],
+        scanner: false,
+        printer: true,
+        escl_root: None,
+        ipp_resource: None,
+        sources: vec!["network".to_string()],
+        raw_only,
+    })
+}
+
+/// Bonjour, a port scan of the local subnet and the computer's installed
+/// printers, all at once. Results stream through `discovery-update`.
+#[tauri::command]
+async fn discover_printers(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    extra: Option<Vec<String>>,
+) -> Result<Vec<discovery::Discovered>> {
+    let found: Found = Default::default();
+    let extra = extra.unwrap_or_default();
+
+    let bonjour = {
+        let (lock, app, found) = (state.discovery.clone(), app.clone(), found.clone());
+        tauri::async_runtime::spawn_blocking(move || {
+            let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
+            discovery::discover(Duration::from_secs(8), |list| add_found(&app, &found, list.to_vec()))
+        })
+    };
+    let installed = {
+        let (app, found) = (app.clone(), found.clone());
+        tauri::async_runtime::spawn_blocking(move || add_found(&app, &found, installed::list()))
+    };
+    let network = {
+        let (app, found) = (app.clone(), found.clone());
+        tauri::async_runtime::spawn(async move {
+            let hits = tauri::async_runtime::spawn_blocking(move || {
+                let (targets, errors) = netscan::targets(&extra);
+                for e in errors {
+                    eprintln!("[netscan] skipped range: {e}");
+                }
+                eprintln!("[netscan] trying {} address(es)", targets.len());
+                netscan::scan(targets)
+            })
+            .await
+            .unwrap_or_default();
+            eprintln!("[netscan] {} address(es) with printer ports open", hits.len());
+            let named: Vec<_> = hits.into_iter().map(|h| tauri::async_runtime::spawn(describe_hit(h))).collect();
+            for task in named {
+                if let Ok(Some(d)) = task.await {
+                    add_found(&app, &found, vec![d]);
+                }
+            }
+        })
+    };
+
+    // One source failing (e.g. mDNS blocked) shouldn't hide the others.
+    if let Err(e) = bonjour.await.map_err(blocking_err)? {
+        eprintln!("[discovery] bonjour failed: {e}");
+    }
+    let _ = installed.await;
+    let _ = network.await;
+
+    let list: Vec<_> = lock(&found).values().cloned().collect();
+    eprintln!("[discovery] {} device(s): {:?}", list.len(), list.iter().map(|d| (&d.host, &d.sources)).collect::<Vec<_>>());
+    Ok(list)
+}
+
+/// Whether each printer answers right now, and how fast (closest first in the list).
+#[tauri::command]
+async fn printer_reach(hosts: Vec<String>) -> Result<Vec<reach::Reach>> {
+    tauri::async_runtime::spawn_blocking(move || reach::check_all(&hosts))
+        .await
+        .map_err(blocking_err)
 }
 
 #[tauri::command]
@@ -475,6 +587,199 @@ async fn print_document(request: tauri::ipc::Request<'_>) -> Result<Option<i32>>
     ipp::print_pdf(&p.host_name(), &resource, &opts, pdf).await
 }
 
+/// Print pages rendered by the UI on an IPP printer. Body: the pixels of
+/// every page back to back; headers: `x-pages` ([[width, height], …]),
+/// `x-depth` ("bits" = 1-bit black/white, "gray" = 8-bit), `x-dpi`,
+/// `x-format` ("urf", "pwg" or "pdf" = black/white pages as PDF), plus the
+/// same host/resource/options headers as `print_document`.
+#[tauri::command]
+async fn print_raster(request: tauri::ipc::Request<'_>) -> Result<Option<i32>> {
+    let tauri::ipc::InvokeBody::Raw(data) = request.body() else {
+        return Err(Error::invalid("bad_request"));
+    };
+    let header = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).map(str::to_string);
+    let host = header("x-host").ok_or_else(|| Error::invalid("host_empty"))?;
+    let resource = header("x-resource").unwrap_or_else(|| "ipp/print".into());
+    let opts: ipp::JobOptions = header("x-options")
+        .and_then(|o| serde_json::from_str(&o).ok())
+        .unwrap_or_default();
+    let pages = page_sizes(header("x-pages"))?;
+    let depth = match header("x-depth").as_deref() {
+        Some("gray") => urf::Depth::Gray,
+        _ => urf::Depth::Bits,
+    };
+    let dpi: u32 = header("x-dpi").and_then(|d| d.parse().ok()).unwrap_or(600);
+    let format = header("x-format").unwrap_or_else(|| "urf".into());
+    let quality = opts.print_quality.unwrap_or(4).clamp(3, 5) as u8;
+    let data = data.clone();
+    let fmt = format.clone();
+    let doc = tauri::async_runtime::spawn_blocking(move || match fmt.as_str() {
+        "pwg" => pwg::encode(&pages, depth, &data, dpi, quality),
+        "pdf" if depth == urf::Depth::Bits => bitpdf::encode(&bitpages::BitPages::new(pages, &data)?, dpi),
+        "urf" => urf::encode(&pages, depth, &data, dpi, quality),
+        _ => Err(Error::invalid("bad_request")),
+    })
+    .await
+    .map_err(blocking_err)??;
+    let mime = match format.as_str() {
+        "pwg" => ipp::PWG,
+        "pdf" => ipp::PDF,
+        _ => ipp::URF,
+    };
+    let p = Printer::new(&host)?;
+    eprintln!("[print] {format} {} bytes ({depth:?}, {dpi} dpi) to {host}/{resource}: {opts:?}", doc.len());
+    ipp::print_document(&p.host_name(), &resource, &opts, mime, &doc).await
+}
+
+fn page_sizes(json: Option<String>) -> Result<Vec<urf::PageSize>> {
+    let sizes: Vec<(u32, u32)> = json.and_then(|p| serde_json::from_str(&p).ok()).ok_or_else(|| Error::invalid("bad_request"))?;
+    Ok(sizes.into_iter().map(|(width, height)| urf::PageSize { width, height }).collect())
+}
+
+/// Print 1-bit pages in a printer's own language over any connection.
+/// Body: the pages' bits; headers: `x-link` (JSON [`link::Link`]), `x-lang`
+/// ("escpos", "pcl", "ps", "zpl", "tspl"), `x-pages`, `x-dpi`, `x-copies`,
+/// and per language: `x-feed`, `x-cut`, `x-cut-mode`, `x-drawer` (escpos),
+/// `x-paper` (pcl/ps), `x-darkness`, `x-gap` (labels).
+#[tauri::command]
+async fn print_raw(request: tauri::ipc::Request<'_>) -> Result<()> {
+    let tauri::ipc::InvokeBody::Raw(data) = request.body() else {
+        return Err(Error::invalid("bad_request"));
+    };
+    let header = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).map(str::to_string);
+    let num = |k: &str, d: u32| header(k).and_then(|v| v.parse::<u32>().ok()).unwrap_or(d);
+    let link: link::Link = header("x-link")
+        .and_then(|l| serde_json::from_str(&l).ok())
+        .ok_or_else(|| Error::invalid("host_empty"))?;
+    let lang = header("x-lang").unwrap_or_else(|| "escpos".into());
+    let pages = page_sizes(header("x-pages"))?;
+    let dpi = num("x-dpi", 203).clamp(72, 1200);
+    let copies = num("x-copies", 1).clamp(1, 99);
+    let darkness = num("x-darkness", 3).clamp(1, 5) as u8;
+    let gap_mm = header("x-gap").and_then(|g| g.parse::<f32>().ok()).unwrap_or(2.0);
+    let paper: office::Paper = header("x-paper")
+        .and_then(|p| serde_json::from_value(serde_json::Value::String(p)).ok())
+        .unwrap_or(office::Paper::A4);
+    let escpos_opts = escpos::Options {
+        copies: copies.min(20) as u8,
+        feed: num("x-feed", 4).min(255) as u8,
+        cut: header("x-cut").as_deref() != Some("0"),
+        full_cut: header("x-cut-mode").as_deref() == Some("full"),
+        drawer: header("x-drawer").as_deref() == Some("1"),
+    };
+    let data = data.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let pages = bitpages::BitPages::new(pages, &data)?;
+        let bytes = match lang.as_str() {
+            "escpos" => {
+                let (size, bits) = pages.pages().next().ok_or_else(|| Error::invalid("bad_request"))?;
+                escpos::encode(escpos::Receipt { width: size.width, height: size.height, bits }, escpos_opts)?
+            }
+            "pcl" => office::pcl(&pages, office::Job { dpi, copies, paper })?,
+            "ps" => office::postscript(&pages, office::Job { dpi, copies, paper })?,
+            "zpl" => labels::zpl(&pages, labels::Job { dpi, copies, darkness, gap_mm })?,
+            "tspl" => labels::tspl(&pages, labels::Job { dpi, copies, darkness, gap_mm })?,
+            _ => return Err(Error::invalid("bad_request")),
+        };
+        eprintln!("[raw] {lang} {} bytes to {link:?}", bytes.len());
+        link::send(&link, &bytes)
+    })
+    .await
+    .map_err(blocking_err)?
+}
+
+/// Print 1-bit pages through an installed printer's own driver. Body: the
+/// pages' bits; headers: `x-queue`, `x-pages`, `x-dpi`, `x-copies`.
+#[tauri::command]
+async fn print_driver(request: tauri::ipc::Request<'_>) -> Result<()> {
+    let tauri::ipc::InvokeBody::Raw(data) = request.body() else {
+        return Err(Error::invalid("bad_request"));
+    };
+    let header = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).map(str::to_string);
+    let queue = header("x-queue").filter(|q| !q.trim().is_empty()).ok_or_else(|| Error::invalid("host_empty"))?;
+    let pages = page_sizes(header("x-pages"))?;
+    let dpi = header("x-dpi").and_then(|d| d.parse().ok()).unwrap_or(300u32).clamp(72, 1200);
+    let copies = header("x-copies").and_then(|d| d.parse().ok()).unwrap_or(1u32);
+    let data = data.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let pages = bitpages::BitPages::new(pages, &data)?;
+        eprintln!("[driver] {} page(s) at {dpi} dpi to {queue}", pages.sizes.len());
+        link::print_through_driver(&queue, &pages, dpi, copies)
+    })
+    .await
+    .map_err(blocking_err)?
+}
+
+/// USB printers, serial/Bluetooth ports and printers installed on this computer.
+#[tauri::command]
+async fn list_ports() -> Result<Vec<link::Port>> {
+    tauri::async_runtime::spawn_blocking(link::list).await.map_err(blocking_err)
+}
+
+/// Toner density (HP LEDM printers).
+#[tauri::command]
+async fn printer_density(host: String) -> Result<density::Density> {
+    density::get(&Printer::new(&host)?).await
+}
+
+#[tauri::command]
+async fn printer_density_set(host: String, level: u8) -> Result<density::Density> {
+    density::set(&Printer::new(&host)?, level).await
+}
+
+// ------------------------------------------------------------- print service
+
+#[tauri::command]
+fn service_start(app: AppHandle, state: State<'_, AppState>, config: service::Config) -> Result<service::Status> {
+    state
+        .service
+        .start(app, config)
+        .map_err(|e| Error::invalid_with("service_start", &[("detail", e)]))
+}
+
+#[tauri::command]
+fn service_stop(state: State<'_, AppState>) -> service::Status {
+    state.service.stop()
+}
+
+#[tauri::command]
+fn service_status(state: State<'_, AppState>) -> service::Status {
+    state.service.status()
+}
+
+#[tauri::command]
+fn virtual_start(app: AppHandle, state: State<'_, AppState>, port: u16) -> Result<ippserver::VirtualStatus> {
+    state
+        .virtual_printer
+        .start(app, port)
+        .map_err(|e| Error::invalid_with("virtual_start", &[("detail", e)]))
+}
+
+#[tauri::command]
+fn virtual_stop(state: State<'_, AppState>) -> ippserver::VirtualStatus {
+    state.virtual_printer.stop()
+}
+
+#[tauri::command]
+fn virtual_status(state: State<'_, AppState>) -> ippserver::VirtualStatus {
+    state.virtual_printer.status()
+}
+
+/// The document of a job sent to the print service (once).
+#[tauri::command]
+fn remote_job_take(state: State<'_, AppState>, id: u64) -> Result<tauri::ipc::Response> {
+    state
+        .service
+        .take(id)
+        .map(tauri::ipc::Response::new)
+        .ok_or_else(|| Error::invalid("job_gone"))
+}
+
+#[tauri::command]
+fn remote_job_finish(state: State<'_, AppState>, id: u64, outcome: service::Outcome) -> bool {
+    state.service.finish(id, outcome)
+}
+
 /// State of a print job on the printer.
 #[tauri::command]
 async fn print_job_status(host: String, resource: String, job_id: i32) -> Result<ipp::JobStatus> {
@@ -489,8 +794,8 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
-            system_locale,
             discover_printers,
+            printer_reach,
             probe_device,
             device_overview,
             email_accounts,
@@ -518,20 +823,34 @@ pub fn run() {
             session_pdf,
             print_caps,
             print_document,
+            print_raster,
+            print_raw,
+            print_driver,
+            list_ports,
             print_job_status,
+            printer_density,
+            printer_density_set,
+            service_start,
+            service_stop,
+            service_status,
+            virtual_start,
+            virtual_stop,
+            virtual_status,
+            remote_job_take,
+            remote_job_finish,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
 
 /// Read-only checks against a real device:
-/// `PAPERDOCK_HOST=192.168.1.84 cargo test live -- --ignored --nocapture`
+/// `DRAGONPRINTER_HOST=192.168.1.84 cargo test live -- --ignored --nocapture`
 #[cfg(test)]
 mod live {
     use super::*;
 
     fn host() -> String {
-        std::env::var("PAPERDOCK_HOST").expect("set PAPERDOCK_HOST")
+        std::env::var("DRAGONPRINTER_HOST").expect("set DRAGONPRINTER_HOST")
     }
 
     #[tokio::test]
@@ -556,23 +875,23 @@ mod live {
         }
     }
 
-    /// PRINTS on paper! `PAPERDOCK_PRINT` = PDF file to send.
+    /// PRINTS on paper! `DRAGONPRINTER_PRINT` = PDF file to send.
     #[tokio::test]
     #[ignore]
     async fn live_print_pdf() {
-        let path = std::env::var("PAPERDOCK_PRINT").expect("set PAPERDOCK_PRINT");
+        let path = std::env::var("DRAGONPRINTER_PRINT").expect("set DRAGONPRINTER_PRINT");
         let pdf = std::fs::read(path).unwrap();
         let caps = ipp::print_caps(&host(), None).await.unwrap();
         assert!(caps.pdf, "printer doesn't take PDF");
         let opts = ipp::JobOptions {
-            job_name: Some("PaperDock test".into()),
+            job_name: Some("DragonPrinter test".into()),
             ..Default::default()
         };
         let job = ipp::print_pdf(&host(), &caps.resource, &opts, &pdf).await.unwrap();
         println!("job id: {job:?}");
     }
 
-    /// Feeds the sheets in the ADF! `PAPERDOCK_OUT` = output PDF path.
+    /// Feeds the sheets in the ADF! `DRAGONPRINTER_OUT` = output PDF path.
     #[tokio::test]
     #[ignore]
     async fn live_scan_feeder() {
@@ -598,7 +917,7 @@ mod live {
         let mut s = Session::default();
         let prepared: Vec<_> = pages.into_iter().map(|j| session::prepare(j).unwrap()).collect();
         s.add_batch(prepared, 75, false, false);
-        let out = std::env::var("PAPERDOCK_OUT").unwrap();
+        let out = std::env::var("DRAGONPRINTER_OUT").unwrap();
         std::fs::write(&out, s.to_pdf().unwrap()).unwrap();
         println!("wrote {out}: {} pages, blank: {:?}", s.view().pages.len(), s.view().pages.iter().map(|p| p.blank).collect::<Vec<_>>());
     }

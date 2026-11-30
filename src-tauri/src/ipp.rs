@@ -347,11 +347,25 @@ pub struct PrintCaps {
     pub media: Vec<String>,
     pub media_default: Option<String>,
     pub copies_max: u32,
+    /// Resolution for our own grey raster (URF W8), when the printer takes it.
+    pub raster_dpi: Option<u32>,
+    /// Resolution for PWG raster (8-bit grey), when the printer takes it:
+    /// the IPP Everywhere raster, for printers without URF.
+    pub pwg_dpi: Option<u32>,
+    /// Takes print-quality=high (5).
+    pub quality_high: bool,
+    /// Takes print-content-optimize=text.
+    pub optimize_text: bool,
 }
 
 const PRINT_WANTED: &[&str] = &[
     "printer-state",
     "document-format-supported",
+    "urf-supported",
+    "pwg-raster-document-resolution-supported",
+    "pwg-raster-document-type-supported",
+    "print-quality-supported",
+    "print-content-optimize-supported",
     "color-supported",
     "print-color-mode-supported",
     "sides-supported",
@@ -391,7 +405,52 @@ pub fn print_caps_from(resource: String, a: &Attributes) -> PrintCaps {
         media: texts("media-supported"),
         media_default: texts("media-default").into_iter().next(),
         copies_max,
+        raster_dpi: if texts("document-format-supported").iter().any(|f| f.eq_ignore_ascii_case(URF)) {
+            urf_gray_dpi(&texts("urf-supported"))
+        } else {
+            None
+        },
+        pwg_dpi: if texts("document-format-supported").iter().any(|f| f.eq_ignore_ascii_case(PWG))
+            && texts("pwg-raster-document-type-supported").iter().any(|t| t == "sgray_8")
+        {
+            pwg_best_dpi(a.get("pwg-raster-document-resolution-supported").map(Vec::as_slice).unwrap_or(&[]))
+        } else {
+            None
+        },
+        quality_high: a.get("print-quality-supported").is_some_and(|v| v.contains(&Value::Int(5))),
+        optimize_text: texts("print-content-optimize-supported").iter().any(|s| s == "text"),
     }
+}
+
+/// Best PWG raster resolution up to 600 dpi. IPP resolution values are
+/// 9 bytes: x (i32), y (i32), units (3 = dots per inch, 4 = per cm).
+pub fn pwg_best_dpi(values: &[Value]) -> Option<u32> {
+    values
+        .iter()
+        .filter_map(|v| match v {
+            Value::Other(b) if b.len() == 9 => {
+                let x = i32::from_be_bytes([b[0], b[1], b[2], b[3]]);
+                let y = i32::from_be_bytes([b[4], b[5], b[6], b[7]]);
+                let dpi = if b[8] == 4 { (x as f64 * 2.54).round() as i32 } else { x };
+                (x == y && dpi > 0).then_some(dpi as u32)
+            }
+            _ => None,
+        })
+        .filter(|&d| d <= 600)
+        .max()
+}
+
+/// From urf-supported (e.g. `W8`, `RS300-600`): the best resolution up to
+/// 600 dpi when 8-bit grey (W8) is accepted.
+pub fn urf_gray_dpi(urf: &[String]) -> Option<u32> {
+    if !urf.iter().any(|k| k == "W8") {
+        return None;
+    }
+    urf.iter()
+        .filter_map(|k| k.strip_prefix("RS"))
+        .flat_map(|r| r.split('-').filter_map(|n| n.parse::<u32>().ok()).collect::<Vec<_>>())
+        .filter(|&d| d <= 600)
+        .max()
 }
 
 pub async fn print_caps(host: &str, resource: Option<&str>) -> Result<PrintCaps> {
@@ -411,9 +470,22 @@ pub struct JobOptions {
     /// IPP media name, sent only when set. Avoid it: some printers (HP M276n)
     /// abort the job ("aborted-by-system") when it is present.
     pub media: Option<String>,
+    /// print-quality enum: 3 draft, 4 normal, 5 high. Sent only when set.
+    pub print_quality: Option<i32>,
+    /// print-content-optimize keyword (e.g. "text"). Sent only when set.
+    pub content_optimize: Option<String>,
 }
 
+pub const PDF: &str = "application/pdf";
+pub const URF: &str = "image/urf";
+pub const PWG: &str = "image/pwg-raster";
+
+#[cfg(test)]
 pub fn encode_print_job(printer_uri: &str, opts: &JobOptions, pdf: &[u8]) -> Vec<u8> {
+    encode_print_job_as(printer_uri, opts, PDF, pdf)
+}
+
+pub fn encode_print_job_as(printer_uri: &str, opts: &JobOptions, format: &str, document: &[u8]) -> Vec<u8> {
     let mut b = vec![0x01, 0x01]; // IPP/1.1: understood by every printer
     b.extend_from_slice(&OP_PRINT_JOB.to_be_bytes());
     b.extend_from_slice(&1u32.to_be_bytes());
@@ -421,31 +493,44 @@ pub fn encode_print_job(printer_uri: &str, opts: &JobOptions, pdf: &[u8]) -> Vec
     push_attr(&mut b, 0x47, "attributes-charset", b"utf-8");
     push_attr(&mut b, 0x48, "attributes-natural-language", b"en");
     push_attr(&mut b, 0x45, "printer-uri", printer_uri.as_bytes());
-    push_attr(&mut b, 0x42, "requesting-user-name", b"PaperDock");
-    let name: String = opts.job_name.as_deref().unwrap_or("PaperDock").chars().take(100).collect();
+    push_attr(&mut b, 0x42, "requesting-user-name", b"DragonPrinter");
+    let name: String = opts.job_name.as_deref().unwrap_or("DragonPrinter").chars().take(100).collect();
     push_attr(&mut b, 0x42, "job-name", name.as_bytes());
-    push_attr(&mut b, 0x49, "document-format", b"application/pdf");
+    push_attr(&mut b, 0x49, "document-format", format.as_bytes());
     b.push(0x02); // job-attributes-tag
     if let Some(c) = opts.copies.filter(|&c| c > 1) {
         push_attr(&mut b, 0x21, "copies", &(c as i32).to_be_bytes());
     }
-    for (name, v) in [("print-color-mode", &opts.color_mode), ("sides", &opts.sides), ("media", &opts.media)] {
+    if let Some(q) = opts.print_quality.filter(|q| (3..=5).contains(q)) {
+        push_attr(&mut b, 0x23, "print-quality", &q.to_be_bytes());
+    }
+    for (name, v) in [
+        ("print-color-mode", &opts.color_mode),
+        ("sides", &opts.sides),
+        ("media", &opts.media),
+        ("print-content-optimize", &opts.content_optimize),
+    ] {
         if let Some(v) = v.as_deref().filter(|v| !v.is_empty()) {
             push_attr(&mut b, 0x44, name, v.as_bytes());
         }
     }
     b.push(0x03);
-    b.extend_from_slice(pdf);
+    b.extend_from_slice(document);
     b
 }
 
 /// Send a PDF with Print-Job. Returns the job id when the printer gives one.
 pub async fn print_pdf(host: &str, resource: &str, opts: &JobOptions, pdf: &[u8]) -> Result<Option<i32>> {
+    print_document(host, resource, opts, PDF, pdf).await
+}
+
+/// Send a document in any `format` the printer lists in document-format-supported.
+pub async fn print_document(host: &str, resource: &str, opts: &JobOptions, format: &str, document: &[u8]) -> Result<Option<i32>> {
     // Big documents take a while to upload to a slow printer.
     let http = http_client(Duration::from_secs(300))?;
     let path = resource.trim_start_matches('/');
     let uri = format!("ipp://{host}:631/{path}");
-    let (status, attrs) = post(&http, host, path, encode_print_job(&uri, opts, pdf)).await?;
+    let (status, attrs) = post(&http, host, path, encode_print_job_as(&uri, opts, format, document)).await?;
     if status >= 0x0100 {
         let msg = attrs
             .get("status-message")
@@ -473,6 +558,26 @@ mod tests {
             vec![Value::Text("a".into()), Value::Text("b".into())]
         );
         assert_eq!(attrs["printer-uri"], vec![Value::Text("ipp://h:631/ipp/print".into())]);
+    }
+
+    #[test]
+    fn pwg_raster_caps() {
+        let res = |x: i32, units: u8| {
+            let mut b = x.to_be_bytes().to_vec();
+            b.extend_from_slice(&x.to_be_bytes());
+            b.push(units);
+            Value::Other(b)
+        };
+        let mut a = Attributes::new();
+        a.insert("document-format-supported".into(), vec![Value::Text(PWG.into()), Value::Text("image/jpeg".into())]);
+        a.insert("pwg-raster-document-type-supported".into(), vec![Value::Text("sgray_8".into()), Value::Text("srgb_8".into())]);
+        a.insert("pwg-raster-document-resolution-supported".into(), vec![res(300, 3), res(600, 3), res(1200, 3)]);
+        let c = print_caps_from("ipp/print".into(), &a);
+        assert_eq!((c.pwg_dpi, c.raster_dpi, c.pdf), (Some(600), None, false));
+        // Without sgray_8 there is no PWG route.
+        a.insert("pwg-raster-document-type-supported".into(), vec![Value::Text("srgb_8".into())]);
+        assert_eq!(print_caps_from("ipp/print".into(), &a).pwg_dpi, None);
+        assert_eq!(pwg_best_dpi(&[res(118, 4)]), Some(300));
     }
 
     #[test]
@@ -505,6 +610,7 @@ mod tests {
             color_mode: Some("monochrome".into()),
             sides: None,
             media: Some("iso_a4_210x297mm".into()),
+            ..Default::default()
         };
         let req = encode_print_job("ipp://h:631/ipp/print", &opts, b"%PDF-1.4 x");
         assert_eq!(&req[2..4], &[0x00, 0x02]);
@@ -528,10 +634,36 @@ mod tests {
         range.extend_from_slice(&999i32.to_be_bytes());
         a.insert("copies-supported".into(), vec![Value::Other(range)]);
         a.insert("sides-supported".into(), vec![Value::Text("one-sided".into())]);
+        a.insert(
+            "urf-supported".into(),
+            ["CP1", "IS1", "PQ3-4-5", "RS600", "W8"].iter().map(|s| Value::Text(s.to_string())).collect(),
+        );
+        a.insert("print-quality-supported".into(), vec![Value::Int(3), Value::Int(4), Value::Int(5)]);
+        a.insert("print-content-optimize-supported".into(), vec![Value::Text("text".into())]);
         let c = print_caps_from("ipp/print".into(), &a);
         assert!(c.pdf);
         assert_eq!(c.copies_max, 999);
         assert_eq!(c.sides, vec!["one-sided".to_string()]);
+        assert_eq!(c.raster_dpi, Some(600));
+        assert!(c.quality_high && c.optimize_text);
+    }
+
+    #[test]
+    fn urf_needs_grey_and_picks_the_best_resolution() {
+        let k = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(urf_gray_dpi(&k(&["W8", "RS300-600"])), Some(600));
+        assert_eq!(urf_gray_dpi(&k(&["W8", "RS300-1200"])), Some(300));
+        assert_eq!(urf_gray_dpi(&k(&["SRGB24", "RS600"])), None);
+    }
+
+    #[test]
+    fn raster_job_carries_format_quality_and_optimize() {
+        let opts = JobOptions { print_quality: Some(5), content_optimize: Some("text".into()), ..Default::default() };
+        let req = encode_print_job_as("ipp://h:631/ipp/print", &opts, URF, b"UNIRAST\0");
+        let (_, attrs) = decode(&req).unwrap();
+        assert_eq!(attrs["document-format"], vec![Value::Text(URF.into())]);
+        assert_eq!(attrs["print-quality"], vec![Value::Int(5)]);
+        assert_eq!(attrs["print-content-optimize"], vec![Value::Text("text".into())]);
     }
 
     #[test]

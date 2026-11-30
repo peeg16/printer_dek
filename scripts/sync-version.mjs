@@ -12,5 +12,5 @@ function replaceOnce(path, pattern, replacement) {
 }
 
 replaceOnce("src-tauri/Cargo.toml", /^(\[package\][^[]*?\nversion = )"[^"]*"/m, `$1"${version}"`);
-replaceOnce("src-tauri/Cargo.lock", /(\nname = "paperdock"\nversion = )"[^"]*"/, `$1"${version}"`);
+replaceOnce("src-tauri/Cargo.lock", /(\nname = "dragonprinter"\nversion = )"[^"]*"/, `$1"${version}"`);
 console.log(`version ${version}`);

@@ -447,13 +447,13 @@ mod tests {
 
 #[cfg(test)]
 mod live_convert {
-    /// `PAPERDOCK_RAW` in, `PAPERDOCK_OUT` (JPEG) out, through `prepare`.
+    /// `DRAGONPRINTER_RAW` in, `DRAGONPRINTER_OUT` (JPEG) out, through `prepare`.
     #[test]
     #[ignore]
     fn convert_raw_file() {
-        let raw = std::fs::read(std::env::var("PAPERDOCK_RAW").unwrap()).unwrap();
+        let raw = std::fs::read(std::env::var("DRAGONPRINTER_RAW").unwrap()).unwrap();
         let p = super::prepare(raw).unwrap();
-        std::fs::write(std::env::var("PAPERDOCK_OUT").unwrap(), &p.jpeg).unwrap();
+        std::fs::write(std::env::var("DRAGONPRINTER_OUT").unwrap(), &p.jpeg).unwrap();
         println!("blank={}", p.blank);
     }
 }

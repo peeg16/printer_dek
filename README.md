@@ -1,14 +1,14 @@
-# PaperDock
+# DragonPrinter
 
 I was really tired of being forced to use the garbage software provided by printer vendors. HP is the only brand I currently have, but I imagine the situation is similar with other manufacturers. So I decided to build an interface to make their printers easier to configure and use.
 So far, I’ve only tested it with my two HP printers, and it’s not complete yet. If you’d like to try it with your own printers and contribute, I’d be happy to integrate your changes.
 
-The goal is to replace the vendor's default software altogether: PaperDock needs no drivers, talks to the printer directly over open standards, works around the quirks of old firmware that vendors no longer fix, and runs on all major operating systems (macOS, Windows and Linux). For now it focuses on the features I need most, such as scanning documents in batches from the feeder and adding existing PDFs or images to a scan.
+The goal is to replace the vendor's default software altogether: DragonPrinter needs no drivers, talks to the printer directly over open standards, works around the quirks of old firmware that vendors no longer fix, and runs on all major operating systems (macOS, Windows and Linux). For now it focuses on the features I need most, such as scanning documents in batches from the feeder and adding existing PDFs or images to a scan.
 
 The text below is completely LLM generated, consider it as documentation.
 
 Cross-platform (macOS, Linux, Windows) app to manage network printers and scanners
-of any brand. Built with Tauri 2 (Rust) + React. UI in Italian and English.
+of any brand. Built with Tauri 2 (Rust) + React.
 
 ![Batch scanning from the document feeder](docs/screenshots/app-scan.png)
 
@@ -31,15 +31,16 @@ Tabs appear only for what the device supports.
 
 ## Download
 
-Installers for macOS (Apple silicon and Intel), Windows and Linux are on the
-[Releases](https://github.com/sim186/paperdock/releases) page.
+Build the installer for the computer you are on with `npm run tauri build`;
+it is written to `src-tauri/target/release/bundle/` (`.dmg` on macOS, `.msi` /
+`.exe` on Windows, `.AppImage` / `.deb` / `.rpm` on Linux).
 
 The builds are not code-signed yet, so the OS warns the first time:
 
-- **macOS**: right-click PaperDock in Applications → Open → Open. Or run
-  `xattr -dr com.apple.quarantine /Applications/PaperDock.app`.
+- **macOS**: right-click DragonPrinter in Applications → Open → Open. Or run
+  `xattr -dr com.apple.quarantine /Applications/DragonPrinter.app`.
 - **Windows**: SmartScreen → More info → Run anyway.
-- **Linux**: `chmod +x PaperDock_*.AppImage`, or install the `.deb` / `.rpm`.
+- **Linux**: `chmod +x DragonPrinter_*.AppImage`, or install the `.deb` / `.rpm`.
 
 ## Features
 
@@ -77,7 +78,7 @@ Tests:
 npm test                                     # frontend tests, simulated backend
 cd src-tauri
 cargo test                                   # unit tests, offline
-PAPERDOCK_HOST=192.168.1.84 cargo test live -- --ignored --nocapture   # read-only, real device
+DRAGONPRINTER_HOST=192.168.1.84 cargo test live -- --ignored --nocapture   # read-only, real device
 ```
 
 Build installers for the current OS: `npm run tauri build`.
@@ -123,14 +124,14 @@ starts the release build, which fails if the tag and `package.json` disagree.
 | `src-tauri/src/discovery.rs` | mDNS browse |
 | `src/snackbar.tsx` | Status snackbar (queue, kinds, progress, actions) |
 | `src/printing.ts` | Load PDFs/images, page ranges, sheet layout, rasterizing (pdf-lib, pdf.js) |
-| `src/i18n.tsx` | Italian / English strings |
+| `src/i18n.tsx` | Interface text (English) |
 | `src/views/*` | React screens |
 
 ## Protocol notes
 
 - Scanning picks eSCL when it works, else WS-Scan. Some old HP firmware (e.g. M276n)
   exposes a cloud-only eSCL ("CloudScan") with no `NextDocument`: jobs are rejected
-  with HTTP 400, so PaperDock detects it via `eSclManifest.xml` and uses WS-Scan.
+  with HTTP 400, so DragonPrinter detects it via `eSclManifest.xml` and uses WS-Scan.
 - WS-Scan service ports change on reboot; they are found with a unicast WS-Discovery
   probe (UDP 3702) and a WS-Transfer Get on the device metadata address.
 
@@ -145,8 +146,8 @@ starts the release build, which fails if the tag and `package.json` disagree.
 
 Printing: a 2-page PDF composed by the app printed fine on the M276n. Sending the
 `media` attribute made that printer abort the job (`aborted-by-system`), so
-PaperDock sends only attributes that differ from the defaults. Its 2013 PDF
-interpreter also aborts some modern PDFs (e.g. made with Canva): PaperDock
+DragonPrinter sends only attributes that differ from the defaults. Its 2013 PDF
+interpreter also aborts some modern PDFs (e.g. made with Canva): DragonPrinter
 follows each job with Get-Job-Attributes and, when one is aborted without
 printing, resends the sheets as 300 dpi pictures in a plain PDF
 ("compatibility mode", then remembered for that printer). Copies,

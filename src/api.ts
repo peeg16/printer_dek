@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { RasterJob } from "./printing";
 
 // ---------------------------------------------------------------- errors
 
@@ -32,6 +33,33 @@ export interface Discovered {
   printer: boolean;
   esclRoot: string | null;
   ippResource: string | null;
+  /** How it was found. Missing on lists saved by older versions. */
+  sources?: DiscoverySource[];
+  /** Answers only on raw port 9100: most likely a thermal receipt printer (ESC/POS). */
+  rawOnly?: boolean;
+}
+
+export type DiscoverySource = "bonjour" | "network" | "installed" | "manual";
+
+/** Whether a printer answers right now and how fast (stands in for "how close"). */
+export interface Reach {
+  host: string;
+  online: boolean;
+  /** Connect time in milliseconds, when online. */
+  ms: number | null;
+}
+
+/** The address to check a listed printer on: its IP when known. */
+export const reachAddress = (d: Discovered) => d.addresses.find((a) => /^\d+\.\d+\.\d+\.\d+$/.test(a)) ?? d.host;
+
+/**
+ * Identity of a device across searches. Printers reached through the local
+ * CUPS server all have the host `localhost`, so their queue tells them apart.
+ */
+export function deviceKey(d: { host: string; ippResource?: string | null; hints?: Hints }): string {
+  const host = d.host.replace(/\.$/, "").toLowerCase();
+  if (host !== "localhost") return host;
+  return `${host}|${d.ippResource ?? d.hints?.ippResource ?? ""}`;
 }
 
 export interface Features {
@@ -198,6 +226,71 @@ export interface PrintCaps {
   media: string[];
   mediaDefault: string | null;
   copiesMax: number;
+  /** Resolution for DragonPrinter's own grey raster, when the printer takes it (URF). */
+  rasterDpi: number | null;
+  /** Resolution for PWG raster (IPP Everywhere), when the printer takes it. */
+  pwgDpi?: number | null;
+  qualityHigh: boolean;
+  optimizeText: boolean;
+}
+
+export interface Density {
+  level: number | null;
+  /** Levels the printer accepts, lowest first; empty when not adjustable. */
+  levels: number[];
+}
+
+export interface ServiceConfig {
+  port: number;
+  apiKey: string;
+  allowLan: boolean;
+}
+
+export interface ServiceStatus {
+  running: boolean;
+  address: string | null;
+}
+
+/** A document another program sent to the print service. */
+export interface RemoteJob {
+  id: number;
+  name: string;
+  mime: string;
+  size: number;
+  copies: number | null;
+  /** "documents" | "receipts"; null = decide from the page size. */
+  queue: string | null;
+  /** Pages to print, e.g. "1-3,5"; null = all. */
+  pages: string | null;
+  from: string;
+}
+
+export interface VirtualStatus {
+  running: boolean;
+  port: number | null;
+  /** Addresses devices can add the printers by. */
+  urls: string[];
+  /** Announced over Bonjour, so devices find the printers by themselves. */
+  advertised: boolean;
+}
+
+export interface ThermalJob {
+  host: string;
+  port: number;
+  copies: number;
+  feed: number;
+  cut: boolean;
+  /** Cut right through (default: partial cut, leaving a small tab). */
+  fullCut?: boolean;
+  /** Open the cash drawer connected to the printer. */
+  drawer?: boolean;
+}
+
+export interface RemoteOutcome {
+  ok: boolean;
+  jobId: number | null;
+  pages: number | null;
+  message: string | null;
 }
 
 export interface JobStatus {
@@ -213,12 +306,18 @@ export interface JobOptions {
   colorMode?: string;
   sides?: string;
   media?: string;
+  /** 3 draft, 4 normal, 5 high. */
+  printQuality?: number;
+  /** print-content-optimize, e.g. "text". */
+  contentOptimize?: string;
 }
 
 // ------------------------------------------------------------------- api
 
 export const api = {
-  discover: () => invoke<Discovered[]>("discover_printers"),
+  /** `extra`: address ranges and hand-added addresses to scan too. */
+  discover: (extra: string[] = []) => invoke<Discovered[]>("discover_printers", { extra }),
+  reach: (hosts: string[]) => invoke<Reach[]>("printer_reach", { hosts }),
   probe: (d: Device) => invoke<DeviceProfile>("probe_device", { host: d.host, hints: d.hints }),
   overview: (d: Device, ledm: boolean) =>
     invoke<Overview>("device_overview", { host: d.host, hints: d.hints, ledm }),
@@ -271,4 +370,43 @@ export const api = {
     invoke<number | null>("print_document", pdf, {
       headers: { "x-host": d.host, "x-resource": resource, "x-options": JSON.stringify(options) },
     }),
+  printRaster: (d: Device, resource: string, job: RasterJob, options: JobOptions) =>
+    invoke<number | null>("print_raster", job.data, {
+      headers: {
+        "x-host": d.host,
+        "x-resource": resource,
+        "x-options": JSON.stringify(options),
+        "x-pages": JSON.stringify(job.sizes),
+        "x-depth": job.depth,
+        "x-dpi": String(job.dpi),
+      },
+    }),
+
+  density: (d: Device) => invoke<Density>("printer_density", { host: d.host }),
+  setDensity: (d: Device, level: number) => invoke<Density>("printer_density_set", { host: d.host, level }),
+
+  // Receipts go through the general raw-printing command (ESC/POS over the network).
+  printEscpos: (job: ThermalJob, raster: RasterJob) =>
+    invoke<void>("print_raw", raster.data, {
+      headers: {
+        "x-link": JSON.stringify({ type: "network", host: job.host, port: job.port }),
+        "x-lang": "escpos",
+        "x-pages": JSON.stringify(raster.sizes),
+        "x-dpi": String(raster.dpi),
+        "x-copies": String(job.copies),
+        "x-feed": String(job.feed),
+        "x-cut": job.cut ? "1" : "0",
+        "x-cut-mode": job.fullCut ? "full" : "partial",
+        "x-drawer": job.drawer ? "1" : "0",
+      },
+    }),
+  virtualStart: (port: number) => invoke<VirtualStatus>("virtual_start", { port }),
+  virtualStop: () => invoke<VirtualStatus>("virtual_stop"),
+  virtualStatus: () => invoke<VirtualStatus>("virtual_status"),
+
+  serviceStart: (config: ServiceConfig) => invoke<ServiceStatus>("service_start", { config }),
+  serviceStop: () => invoke<ServiceStatus>("service_stop"),
+  serviceStatus: () => invoke<ServiceStatus>("service_status"),
+  remoteJobTake: async (id: number) => new Uint8Array(await invoke<ArrayBuffer>("remote_job_take", { id })),
+  remoteJobFinish: (id: number, outcome: RemoteOutcome) => invoke<boolean>("remote_job_finish", { id, outcome }),
 };

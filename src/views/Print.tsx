@@ -33,7 +33,9 @@ import {
   thumbnails,
   totalPages,
   UnsupportedFile,
+  Darkness,
 } from "../printing";
+import { route, sendToPrinter } from "../sendJob";
 import { storageGet, storageSet } from "../storage";
 import { useActivity } from "../activity";
 
@@ -50,9 +52,14 @@ interface Prefs {
   sides: Sides;
   reverseBacks: boolean;
   media: string | null;
+  /** Clear print: DragonPrinter renders pure black/white raster (sharp text). */
+  clear: boolean;
+  darkness: Darkness;
 }
 
 const DEFAULTS: Prefs = {
+  clear: true,
+  darkness: 3,
   perSheet: 1,
   orientation: "auto",
   rotate: 0,
@@ -111,7 +118,15 @@ export default function PrintView({
   const [thumbs, setThumbs] = useState<string[]>([]);
   const [previewBusy, setPreviewBusy] = useState(false);
   const [sending, setSending] = useState(false);
-  const [phase, setPhase] = useState<"flattening" | "sending" | "printing" | null>(null);
+  const [phase, setPhase] = useState<"flattening" | "rendering" | "sending" | "printing" | null>(null);
+  const phaseText = (p: typeof phase) =>
+    p === "printing"
+      ? t("print.onPrinter")
+      : p === "flattening"
+        ? t("print.flattening")
+        : p === "rendering"
+          ? t("print.rendering")
+          : t("print.printing");
   // Progress snackbar for the job; `report` turns it into the outcome.
   const progressSnack = useRef<SnackHandle | null>(null);
   // Per printer: send pictures instead of the PDF (set by hand, or after the
@@ -253,6 +268,13 @@ export default function PrintView({
    * features) gets it again as pictures, and keeps getting pictures.
    */
   async function send(pdf: Uint8Array, opts: { copies?: number; sides?: string }): Promise<Outcome> {
+    const clearSettings = { clear: prefs.clear, darkness: prefs.darkness };
+    if (c && route(c, clearSettings) === "raster") {
+      // Our own raster: nothing for old firmware to choke on, so no PDF fallback.
+      const id = await sendToPrinter(device, c, pdf, { ...baseOptions, ...opts }, clearSettings, setPhase);
+      setPhase("printing");
+      return follow(id);
+    }
     const attempt = async (asImages: boolean) => {
       setPhase(asImages ? "flattening" : "sending");
       const data = asImages ? await flattenForPrint(pdf) : pdf;
@@ -352,8 +374,7 @@ export default function PrintView({
   // Show where the job is while it runs, whichever control started it.
   useEffect(() => {
     if (!sending || !phase) return;
-    const label =
-      phase === "printing" ? t("print.onPrinter") : phase === "flattening" ? t("print.flattening") : t("print.printing");
+    const label = phaseText(phase);
     progressSnack.current = snack(`${label} · ${jobName}`, { kind: "progress", key: "print" });
   }, [sending, phase, jobName, snack, t]);
   useEffect(() => {
@@ -370,12 +391,7 @@ export default function PrintView({
       ? {
           tab: "print",
           icon: "print",
-          label:
-            phase === "printing"
-              ? t("print.onPrinter")
-              : phase === "flattening"
-                ? t("print.flattening")
-                : t("print.printing"),
+          label: phaseText(phase),
           detail: jobName,
         }
       : pendingBacks
@@ -385,7 +401,7 @@ export default function PrintView({
           : null,
   );
 
-  if (c && !c.pdf) {
+  if (c && !c.pdf && !c.rasterDpi) {
     return (
       <section className="page">
         <PageHeader title={t("print.title")} />
@@ -542,8 +558,30 @@ export default function PrintView({
               hint={sides === "manual" ? t("print.manualHint") : undefined}
               options={sideOptions}
             />
+            {c?.rasterDpi && prefs.clear && (
+              <SelectField<Darkness>
+                label={t("print.darkness")}
+                value={prefs.darkness}
+                onChange={(v) => setPrefs({ darkness: v })}
+                disabled={locked}
+                hint={t("print.darknessHint")}
+                options={([1, 2, 3, 4, 5] as Darkness[]).map((n) => ({
+                  value: n,
+                  label: t(`print.darkness${n}`),
+                }))}
+              />
+            )}
 
             <div className="switches">
+              {c?.rasterDpi && (
+                <Switch
+                  label={t("print.clear")}
+                  hint={c.pdf ? t("print.clearHint") : t("print.clearHintNoPdf")}
+                  checked={prefs.clear}
+                  onChange={(v) => setPrefs({ clear: v })}
+                  disabled={locked}
+                />
+              )}
               {prefs.perSheet === 1 ? (
                 <Switch
                   label={t("print.fit")}
@@ -560,13 +598,15 @@ export default function PrintView({
                   disabled={locked}
                 />
               )}
-              <Switch
-                label={t("print.flatten")}
-                hint={t("print.flattenHint")}
-                checked={flatten}
-                onChange={setFlatten}
-                disabled={locked}
-              />
+              {c && route(c, { clear: prefs.clear, darkness: prefs.darkness }) === "pdf" && (
+                <Switch
+                  label={t("print.flatten")}
+                  hint={t("print.flattenHint")}
+                  checked={flatten}
+                  onChange={setFlatten}
+                  disabled={locked}
+                />
+              )}
               {sides === "manual" && (
                 <Switch
                   label={t("print.reverseBacks")}
@@ -689,11 +729,7 @@ export default function PrintView({
                     disabled={!composed || !composed.pages || previewBusy || locked || rangeError || !c}
                   >
                     {sending
-                      ? phase === "printing"
-                        ? t("print.onPrinter")
-                        : phase === "flattening"
-                          ? t("print.flattening")
-                          : t("print.printing")
+                      ? phaseText(phase)
                       : sides === "manual"
                         ? t("print.printFronts")
                         : t("print.print")}

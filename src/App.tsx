@@ -1,24 +1,47 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { api, AppError, Device, DeviceProfile, Discovered, toAppError } from "./api";
-import { Button, Dialog, EmptyState, Icon, IconButton, LinearProgress, SelectField, useErrorText } from "./components";
+import {
+  api,
+  AppError,
+  Device,
+  deviceKey,
+  DeviceProfile,
+  Discovered,
+  reachAddress,
+  RemoteJob,
+  ServiceStatus,
+  toAppError,
+  VirtualStatus,
+} from "./api";
+import { Button, Dialog, EmptyState, Icon, LinearProgress, useErrorText } from "./components";
 import { SnackbarProvider, useSnackbar } from "./snackbar";
-import { I18nProvider, LANGS, Lang, useI18n } from "./i18n";
+import { I18nProvider, useI18n } from "./i18n";
 import { ActivityProvider, useActivities } from "./activity";
 import { storageGet, storageSet } from "./storage";
 import { retainKnownScanner } from "./deviceProfile";
 import DevicePicker from "./views/Devices";
+import logoMark from "./assets/logo-mark.png";
+import { isLocal, ReachMap } from "./reach";
+import { mergeFound } from "./foundList";
 import OverviewView from "./views/Overview";
 import EmailProfiles from "./views/EmailProfiles";
 import ScanToEmail from "./views/ScanToEmail";
 import ScanView from "./views/Scan";
 import CloseGuard from "./CloseGuard";
+import AutoPrint from "./views/AutoPrint";
+import PosJobsDialog from "./views/PosJobs";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { loadAutoPrint, receiveRemoteJob, serviceConfig, WaitingJob } from "./autoPrint";
+import { forgetManual, loadManual, loadRanges, rememberManual, saveRanges, scanExtras } from "./searchPrefs";
 import type { SourceDoc } from "./printing";
 // Printing pulls in pdf.js and pdf-lib: load it with the tab.
 const PrintView = lazy(() => import("./views/Print"));
 import "./App.css";
 
-type Tab = "overview" | "print" | "scan" | "profiles" | "scan-to-email";
+type Tab = "overview" | "print" | "scan" | "profiles" | "scan-to-email" | "auto";
+
+/** How often the device list refreshes itself in the background. */
+const REFRESH_EVERY_MS = 60_000;
 
 function loadDevice(): Device | null {
   try {
@@ -57,13 +80,17 @@ export default function App() {
 }
 
 function Shell() {
-  const { t, lang, setLang } = useI18n();
+  const { t } = useI18n();
   const errorText = useErrorText();
-  const [device, setDevice] = useState<Device | null>(loadDevice);
+  // Every launch starts on the search page: nothing is selected until the
+  // user picks a printer. The last one used is only labelled in the list.
+  const [device, setDevice] = useState<Device | null>(null);
+  const [lastUsed, setLastUsed] = useState(() => {
+    const d = loadDevice();
+    return d ? deviceKey(d) : null;
+  });
   const snack = useSnackbar();
-  const [profile, setProfile] = useState<DeviceProfile | null>(() =>
-    device ? (loadProfiles()[device.host] ?? null) : null,
-  );
+  const [profile, setProfile] = useState<DeviceProfile | null>(null);
   // Probing a device we already know: its screens stay usable meanwhile.
   const [refreshing, setRefreshing] = useState(false);
   const [probeError, setProbeError] = useState<AppError | null>(null);
@@ -73,7 +100,8 @@ function Shell() {
   const [tab, setTab] = useState<Tab>(() => (storageGet("tab") as Tab) ?? "overview");
   const [found, setFound] = useState<Discovered[]>(() => {
     try {
-      return JSON.parse(storageGet("found") ?? "[]") as Discovered[];
+      // Tidies duplicates saved by earlier versions.
+      return mergeFound([], JSON.parse(storageGet("found") ?? "[]") as Discovered[]);
     } catch {
       return [];
     }
@@ -85,8 +113,60 @@ function Shell() {
   const [searching, setSearching] = useState(false);
   const [searchDone, setSearchDone] = useState(false);
 
+  // ---- print service for other programs (billing, POS, …)
+  const [serviceStatus, setServiceStatus] = useState<ServiceStatus | null>(null);
+  const [virtualStatus, setVirtualStatus] = useState<VirtualStatus | null>(null);
+  // Jobs print one at a time, in the order they arrive.
+  const remoteQueue = useRef<Promise<unknown>>(Promise.resolve());
+  // POS jobs waiting for Print / Cancel ("Ask before printing").
+  const [waiting, setWaiting] = useState<WaitingJob[]>([]);
+  const [posOpen, setPosOpen] = useState(false);
+  const jobDone = useCallback((id: number) => setWaiting((l) => l.filter((w) => w.job.id !== id)), []);
+  const closePos = useCallback(() => setPosOpen(false), []);
+  useEffect(() => {
+    const s = loadAutoPrint();
+    (s.enabled ? api.serviceStart(serviceConfig(s)) : api.serviceStatus())
+      .then(setServiceStatus)
+      .catch((e) => {
+        snack(t("auto.startFailed", { detail: toAppError(e).message }), { kind: "error" });
+        api.serviceStatus().then(setServiceStatus, () => {});
+      });
+    (s.virtualEnabled ? api.virtualStart(s.virtualPort) : api.virtualStatus())
+      .then(setVirtualStatus)
+      .catch((e) => {
+        snack(t("auto.virtualFailed", { detail: toAppError(e).message }), { kind: "error" });
+        api.virtualStatus().then(setVirtualStatus, () => {});
+      });
+    const un = listen<RemoteJob>("remote-job", (e) => {
+      const job = e.payload;
+      remoteQueue.current = remoteQueue.current.then(async () => {
+        try {
+          const r = await receiveRemoteJob(job);
+          if (!r.held) {
+            snack(t("auto.printed", { name: job.name }), { kind: "success" });
+            return;
+          }
+          // Waits under the bell: bring the window up for the cashier.
+          setWaiting((l) => [...l, r.waiting]);
+          if (r.reason === "failed") snack(t("pos.printFailed", { name: job.name, detail: r.message ?? "" }), { kind: "error" });
+          else snack(t(r.reason === "noDefault" ? "pos.chooseFirst" : "pos.arrived", { name: job.name }), { kind: "warning" });
+          const win = getCurrentWindow();
+          win.unminimize().catch(() => {});
+          win.setFocus().catch(() => {});
+        } catch (err) {
+          snack(t("pos.holdFailed", { name: job.name, detail: toAppError(err).message }), { kind: "error" });
+        }
+      });
+    });
+    return () => {
+      un.then((f) => f());
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const connect = useCallback((d: Device) => {
     setDevice(d);
+    setLastUsed(deviceKey(d));
     setPickerOpen(false);
     storageSet("device", JSON.stringify(d));
   }, []);
@@ -96,7 +176,8 @@ function Shell() {
   useEffect(() => {
     if (!device) return;
     let cancelled = false;
-    const cached = loadProfiles()[device.host] ?? null;
+    const key = deviceKey(device);
+    const cached = loadProfiles()[key] ?? null;
     setProfile(cached);
     setProbeError(null);
     setProbing(!cached);
@@ -106,8 +187,8 @@ function Shell() {
       .then((p) => {
         if (cancelled) return;
         // A UDP discovery timeout is not proof that a known scanner disappeared.
-        const next = retainKnownScanner(loadProfiles()[device.host] ?? cached, p);
-        saveProfile(device.host, next);
+        const next = retainKnownScanner(loadProfiles()[key] ?? cached, p);
+        saveProfile(key, next);
         // Same answer: keep the object so the screens don't reload.
         setProfile((old) => (old && JSON.stringify(old) === JSON.stringify(next) ? old : next));
       })
@@ -127,24 +208,45 @@ function Shell() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [device, probeNonce]);
 
-  const search = useCallback(async () => {
+  // `quiet`: a background refresh, which updates the list without the
+  // progress bar or the "searching" state.
+  const search = useCallback(async (quiet = false) => {
     if (searchingRef.current) return;
     searchingRef.current = true;
-    setSearching(true);
-    setSearchDone(false);
+    if (!quiet) {
+      setSearching(true);
+      setSearchDone(false);
+    }
     // Merge live results into what we already know; keep earlier finds
     // because slow devices don't always answer every browse.
+    // Printers behind the local CUPS server are listed by every search, so
+    // only keep those in the latest list: one that disappeared was merged
+    // into its network entry or removed from the computer.
     const merge = (list: Discovered[]) =>
       setFound((prev) => {
-        const byHost = new Map(prev.map((d) => [d.host.toLowerCase(), d]));
-        for (const d of list) byHost.set(d.host.toLowerCase(), d);
-        const next = [...byHost.values()].sort((a, b) => a.name.localeCompare(b.name));
+        const kept = list.some(isLocal) ? prev.filter((d) => !isLocal(d)) : prev;
+        // Fresh finds replace older entries for the same printer (a bare IP
+        // from an earlier scan, the queue installed on this computer).
+        const byKey = new Map(mergeFound(kept, list).map((d) => [deviceKey(d), d]));
+        // Printers added by hand stay listed, labelled, whatever a search finds.
+        for (const m of loadManual()) {
+          const key = deviceKey(m);
+          const hit = byKey.get(key) ?? [...byKey.values()].find((d) => d.addresses.includes(m.host));
+          if (hit) {
+            const sources = [...new Set([...(hit.sources ?? []), "manual" as const])];
+            byKey.delete(deviceKey(hit));
+            byKey.set(deviceKey(hit), { ...hit, sources });
+          } else {
+            byKey.set(key, m);
+          }
+        }
+        const next = [...byKey.values()].sort((a, b) => a.name.localeCompare(b.name));
         storageSet("found", JSON.stringify(next));
         return next;
       });
     const un = await listen<Discovered[]>("discovery-update", (e) => merge(e.payload));
     try {
-      merge(await api.discover());
+      merge(await api.discover(scanExtras()));
     } catch {
       /* shown as "none found" */
     } finally {
@@ -155,11 +257,43 @@ function Shell() {
     }
   }, []);
 
-  // First run: look for devices right away.
+  // Whether each listed printer answers, and how fast: rechecked whenever
+  // the list changes (the background refresh, so about every minute).
+  const [reach, setReach] = useState<ReachMap>({});
   useEffect(() => {
-    if (!device) search();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    const net = found.filter((d) => !isLocal(d));
+    if (!net.length) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      api
+        .reach(net.map(reachAddress))
+        .then((rs) => {
+          if (cancelled) return;
+          const byAddr = new Map(rs.map((r) => [r.host, r]));
+          setReach(() => {
+            const next: ReachMap = {};
+            for (const d of net) {
+              const r = byAddr.get(reachAddress(d));
+              if (r) next[deviceKey(d)] = r;
+            }
+            return next;
+          });
+        })
+        .catch(() => {});
+    }, 600);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [found]);
+
+  // Look for devices on every launch, then keep the list fresh in the
+  // background so printers switched on later still show up.
+  useEffect(() => {
+    search();
+    const timer = window.setInterval(() => search(true), REFRESH_EVERY_MS);
+    return () => window.clearInterval(timer);
+  }, [search]);
 
   function openPicker() {
     setPickerOpen(true);
@@ -187,6 +321,7 @@ function Shell() {
     { id: "scan", label: t("tabs.scan"), icon: "document_scanner", show: !!profile?.scanProtocol },
     { id: "profiles", label: t("tabs.profiles"), icon: "contact_mail", show: !!f?.emailProfiles },
     { id: "scan-to-email", label: t("tabs.scanToEmail"), icon: "forward_to_inbox", show: !!f?.emailProfiles },
+    { id: "auto", label: t("tabs.auto"), icon: "bolt", show: !!f?.ipp },
   ];
   const visible = tabs.filter((x) => x.show);
   const activeTab = visible.some((x) => x.id === tab) ? tab : "overview";
@@ -210,17 +345,58 @@ function Shell() {
   const shown = (id: Tab) => activeTab === id || openedTabs.includes(id);
   const deviceName = device ? profile?.model ?? device.name ?? device.host : null;
 
+  // POS jobs waiting for Print / Cancel: in the side nav, or on the
+  // "Find your printer" page while no device is open.
+  const posBell = (
+    <button
+      type="button"
+      className={waiting.length ? "pos-bell ripple has-jobs" : "pos-bell ripple"}
+      onClick={() => setPosOpen(true)}
+      disabled={!waiting.length}
+      aria-label={t("pos.bell", { n: waiting.length })}
+      title={t("pos.bell", { n: waiting.length })}
+    >
+      <Icon name="notifications" fill={waiting.length > 0} />
+      {waiting.length > 0 && <span className="pos-count">{waiting.length > 99 ? "99+" : waiting.length}</span>}
+    </button>
+  );
+
   const picker = (
     <DevicePicker
       found={found}
+      reach={reach}
       searching={searching}
       searchDone={searchDone}
-      current={device?.host ?? null}
-      onSearch={search}
+      current={device ? deviceKey(device) : null}
+      onSearch={() => search()}
       onPick={(d) =>
         connect({ host: d.host, name: d.name, hints: { esclRoot: d.esclRoot, ippResource: d.ippResource } })
       }
-      onManual={(host) => connect({ host, hints: {} })}
+      onManual={(host) => {
+        rememberManual(host);
+        setFound((prev) => (prev.some((d) => d.host === host) ? prev : [...prev, ...loadManual().filter((m) => m.host === host)]));
+        connect({ host, hints: {} });
+      }}
+      onForget={(host) => {
+        forgetManual(host);
+        setFound((prev) => {
+          const next = prev.flatMap((d) => {
+            const match = d.host === host || d.addresses.includes(host);
+            if (!match || !d.sources?.includes("manual")) return [d];
+            const rest = d.sources.filter((x) => x !== "manual");
+            // Only known from being typed in: drop it; else just the label.
+            return rest.length ? [{ ...d, sources: rest }] : [];
+          });
+          storageSet("found", JSON.stringify(next));
+          return next;
+        });
+      }}
+      lastUsed={lastUsed}
+      ranges={loadRanges()}
+      onRanges={(r) => {
+        saveRanges(r);
+        search();
+      }}
     />
   );
 
@@ -228,8 +404,9 @@ function Shell() {
     <div className="app">
       <nav className="drawer" aria-label={t("app.navigation")}>
         <div className="brand">
-          <span className="brand-mark" aria-hidden />
-          <span className="brand-name">PaperDock</span>
+          <img className="brand-mark" src={logoMark} alt="" aria-hidden />
+          <span className="brand-name">DragonPrinter</span>
+          {device && posBell}
         </div>
 
         <button
@@ -252,6 +429,24 @@ function Shell() {
           </span>
           <Icon name="unfold_more" />
         </button>
+
+        {device && (
+          <button
+            type="button"
+            className="nav-item back-to-list"
+            onClick={() => {
+              setDevice(null);
+              setPickerOpen(false);
+              setProbeError(null);
+            }}
+          >
+            <span className="nav-icon">
+              <Icon name="arrow_back" />
+            </span>
+            <span className="nav-label">{t("devices.backToList")}</span>
+          </button>
+        )}
+
 
         {device &&
           profile &&
@@ -296,27 +491,15 @@ function Shell() {
           </div>
         )}
 
-        <div className="drawer-foot">
-          <SelectField<Lang>
-            dense
-            label={t("sidebar.language")}
-            value={lang}
-            options={LANGS.map((l) => ({ value: l.id, label: l.label }))}
-            onChange={setLang}
-          />
-          <IconButton
-            className="lang-toggle"
-            icon="translate"
-            label={`${t("sidebar.language")}: ${LANGS.find((l) => l.id === lang)?.label}`}
-            onClick={() => setLang(lang === "it" ? "en" : "it")}
-          />
-        </div>
       </nav>
 
       <main className="pane">
         {!device ? (
           <div className="welcome">
-            <h1>{t("welcome.title")}</h1>
+            <div className="welcome-head">
+              <h1>{t("welcome.title")}</h1>
+              {posBell}
+            </div>
             <p className="body-l muted">{t("welcome.body")}</p>
             <div className="card">{picker}</div>
           </div>
@@ -405,9 +588,35 @@ function Shell() {
                 <ScanToEmail key={device.host} host={device.host} />
               </div>
             )}
+            {shown("auto") && f?.ipp && (
+              <div className="tab-panel" hidden={activeTab !== "auto"}>
+                <AutoPrint
+                  key={deviceKey(device)}
+                  device={device}
+                  deviceName={deviceName ?? device.host}
+                  ledm={!!f?.ledm}
+                  status={serviceStatus}
+                  onStatus={setServiceStatus}
+                  virtualStatus={virtualStatus}
+                  onVirtualStatus={setVirtualStatus}
+                  found={found}
+                />
+              </div>
+            )}
           </>
         )}
       </main>
+
+      <PosJobsDialog
+        open={posOpen}
+        onClose={closePos}
+        waiting={waiting}
+        onDone={jobDone}
+        found={found}
+        reach={reach}
+        searching={searching}
+        onSearch={() => search()}
+      />
 
       <Dialog
         open={pickerOpen && !!device}

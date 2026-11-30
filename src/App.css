@@ -1,4 +1,4 @@
-/* PaperDock — Material 3 theme.
+/* DragonPrinter — Material 3 theme.
    Seed: petrol blue (toner cyan pulled toward ink). Tertiary is toner magenta,
    used only for the manual-duplex "flip the stack" moment. */
 
@@ -284,23 +284,11 @@ h2 {
 }
 
 .brand-mark {
-  width: 24px;
-  height: 24px;
+  /* The DragonPrinter logo mark (same image as the app icon). */
+  width: 34px;
+  height: 34px;
   flex: none;
-  border-radius: 7px;
-  /* Same colors as the app icon in both themes: black stays black (the
-     themed --toner-k turns light in dark mode for the cartridge meter). */
-  background: conic-gradient(var(--toner-c) 0 25%, var(--toner-m) 0 50%, var(--toner-y) 0 75%, #24272a 0);
-  position: relative;
-}
-.brand-mark::after {
-  /* a sheet of paper resting on the four toners */
-  content: "";
-  position: absolute;
-  inset: 6px 7px 5px 6px;
-  border-radius: 2px;
-  background: var(--paper);
-  box-shadow: 1px 1px 0 rgb(0 0 0 / 0.25);
+  object-fit: contain;
 }
 
 .device-switch {
@@ -367,15 +355,6 @@ h2 {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.drawer-foot {
-  margin-top: auto;
-  padding: 8px 2px 2px;
-  --field-bg: var(--surface-container);
-}
-.drawer-foot .lang-toggle {
-  display: none;
 }
 
 /* the page sits on a raised, rounded surface — M3 "pane" */
@@ -453,8 +432,7 @@ h2 {
   }
   .brand-name,
   .device-switch-text,
-  .device-switch > .msr:last-child,
-  .drawer-foot .tf {
+  .device-switch > .msr:last-child {
     display: none;
   }
   .device-switch {
@@ -490,12 +468,6 @@ h2 {
     overflow: visible;
     max-width: 80px;
     padding: 0 2px;
-  }
-  .drawer-foot {
-    padding: 0;
-  }
-  .drawer-foot .lang-toggle {
-    display: inline-grid;
   }
   .page {
     padding: 20px 24px 32px;
@@ -1091,6 +1063,70 @@ button.list-row:focus-visible {
 }
 .list-row .supporting {
   color: var(--on-surface-variant);
+}
+/* How a device was found: small outlined labels under its address. */
+.list-row .sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+.list-row .source-chip {
+  font-size: 11px;
+  line-height: 16px;
+  padding: 0 6px;
+  border: 1px solid var(--outline-variant);
+  border-radius: 4px;
+  color: var(--on-surface-variant);
+  white-space: nowrap;
+}
+/* Online / not responding, with response time. */
+.list-row .reach {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--on-surface-variant);
+}
+.list-row .reach-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--outline);
+}
+.list-row .reach-online .reach-dot {
+  background: #1e9e4a;
+  box-shadow: 0 0 0 3px rgb(30 158 74 / 0.18);
+}
+.list-row .reach-local .reach-dot {
+  background: var(--primary);
+}
+.list-row .reach-offline .reach-dot {
+  background: var(--error);
+}
+.list-row .reach-offline {
+  color: var(--error);
+}
+.list-row .reach-checking .reach-dot {
+  animation: reach-pulse 1s ease-in-out infinite alternate;
+}
+@keyframes reach-pulse {
+  to {
+    opacity: 0.3;
+  }
+}
+.list-row.selected .reach {
+  color: inherit;
+}
+.list-row .source-chip.last-used {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.list-row.selected .source-chip {
+  color: var(--on-secondary-container);
+  border-color: currentColor;
 }
 .list-row.selected {
   background: var(--secondary-container);
@@ -2557,4 +2593,241 @@ dialog.dialog[open] {
   .activity-text {
     display: none;
   }
+}
+
+/* ---- Auto print ---- */
+.auto-target {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+}
+.auto-target small {
+  color: var(--on-surface-variant);
+}
+.code-block {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--surface-container-highest, var(--surface-variant));
+  color: var(--on-surface);
+  font: 12px/18px ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: pre-wrap;
+  word-break: break-all;
+  user-select: text;
+}
+.job-log li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+}
+.job-log .grow {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.job-log .headline {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.job-log small {
+  color: var(--on-surface-variant);
+}
+.job-log .ok {
+  color: var(--primary);
+}
+.job-log .bad {
+  color: var(--error);
+}
+.form-subtitle {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--on-surface-variant);
+}
+.form-legend .icon {
+  vertical-align: -5px;
+  margin-right: 4px;
+}
+.url-list {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+}
+.url-list code {
+  user-select: text;
+  font: 12px/18px ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.steps {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+  line-height: 20px;
+}
+/* Device list: a hand-added printer's forget button beside its row. */
+.picker-list li {
+  display: flex;
+  align-items: center;
+}
+.picker-list li > .list-row {
+  flex: 1;
+  min-width: 0;
+}
+.picker-ranges {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0;
+}
+.picker-ranges textarea {
+  font: 13px/20px ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* ---- print preview (Auto print): what the printer will put on paper */
+.preview-stage {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 16px;
+  max-height: 560px;
+  overflow: auto;
+  padding: 20px 16px 24px;
+  border-radius: 12px;
+  /* The page always shows printed paper: white sheets on a neutral desk. */
+  background: #8b9096;
+}
+.preview-stage canvas {
+  display: block;
+  background: #fff;
+  image-rendering: auto;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.3);
+}
+.preview-sheet {
+  width: min(260px, 100%);
+  height: auto;
+}
+.preview-roll {
+  max-width: 100%;
+  height: auto;
+  /* Torn edge at the bottom, like a cut receipt. */
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 6px), 95% 100%, 90% calc(100% - 6px), 85% 100%, 80% calc(100% - 6px), 75% 100%, 70% calc(100% - 6px), 65% 100%, 60% calc(100% - 6px), 55% 100%, 50% calc(100% - 6px), 45% 100%, 40% calc(100% - 6px), 35% 100%, 30% calc(100% - 6px), 25% 100%, 20% calc(100% - 6px), 15% 100%, 10% calc(100% - 6px), 5% 100%, 0 calc(100% - 6px));
+  padding-bottom: 6px;
+}
+.preview-note {
+  margin: 40px 0;
+  color: #fff;
+}
+.preview-note.error-text {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.preview-busy {
+  position: absolute;
+  top: 8px;
+  right: 12px;
+  font-size: 12px;
+  color: #fff;
+  background: rgb(0 0 0 / 0.45);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.preview-caption {
+  text-align: center;
+  margin-top: 8px;
+}
+
+/* "Back to printer list": above the device's screens, a little apart. */
+.nav-item.back-to-list {
+  margin-bottom: 6px;
+  color: var(--on-surface-variant);
+}
+
+/* ------------------------------------------------------------ POS jobs bell */
+
+.pos-bell {
+  all: unset;
+  box-sizing: border-box;
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin-left: auto;
+  border-radius: 999px;
+  color: var(--on-surface-variant);
+  flex: none;
+}
+.pos-bell:disabled {
+  opacity: 0.5;
+}
+.pos-bell.has-jobs {
+  cursor: pointer;
+  color: var(--tertiary);
+  animation: bell-ring 1.6s var(--ease) 2;
+}
+.pos-bell.has-jobs:hover {
+  background: color-mix(in srgb, var(--tertiary) 10%, transparent);
+}
+.pos-bell:focus-visible {
+  outline: 2px solid var(--primary);
+}
+.pos-count {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: var(--error);
+  color: var(--on-error);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  box-shadow: 0 0 0 2px var(--surface-container);
+}
+@keyframes bell-ring {
+  0%, 60%, 100% { transform: rotate(0); }
+  10%, 30% { transform: rotate(-14deg); }
+  20%, 40% { transform: rotate(14deg); }
+}
+@media (max-width: 1000px) {
+  .brand {
+    flex-direction: column;
+    height: auto;
+    gap: 4px;
+  }
+  .pos-bell {
+    margin-left: 0;
+  }
+}
+
+.pos-printers {
+  max-height: 320px;
+  overflow-y: auto;
+  margin: 4px 0 12px;
+}
+.pos-suggest {
+  padding: 4px 12px;
+  border-radius: 12px;
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+}
+
+.welcome-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+.welcome-head .pos-bell {
+  margin-top: 6px;
 }

@@ -539,8 +539,8 @@ pub fn scan_ticket(caps: &ScannerCaps, formats: &[String], req: &ScanRequest) ->
     Ok(format!(
         concat!(
             "<sca:CreateScanJobRequest><sca:ScanTicket>",
-            "<sca:JobDescription><sca:JobName>PaperDock</sca:JobName>",
-            "<sca:JobOriginatingUserName>PaperDock</sca:JobOriginatingUserName></sca:JobDescription>",
+            "<sca:JobDescription><sca:JobName>DragonPrinter</sca:JobName>",
+            "<sca:JobOriginatingUserName>DragonPrinter</sca:JobOriginatingUserName></sca:JobDescription>",
             "<sca:DocumentParameters>",
             "<sca:Format>{format}</sca:Format>",
             "<sca:ImagesToTransfer>{images}</sca:ImagesToTransfer>",
@@ -694,7 +694,7 @@ mod live {
     #[tokio::test]
     #[ignore]
     async fn live_locate() {
-        let host = std::env::var("PAPERDOCK_HOST").unwrap();
+        let host = std::env::var("DRAGONPRINTER_HOST").unwrap();
         let t = std::time::Instant::now();
         let ep = tokio::task::spawn_blocking({ let h = host.clone(); move || super::probe(&h) }).await.unwrap();
         println!("probe {:?} in {:?}", ep, t.elapsed());
@@ -707,26 +707,26 @@ mod live {
 
 #[cfg(test)]
 mod live_raw {
-    /// Glass scan, saves the device's raw image: `PAPERDOCK_RAW` = output path.
+    /// Glass scan, saves the device's raw image: `DRAGONPRINTER_RAW` = output path.
     #[tokio::test]
     #[ignore]
     async fn live_platen_raw() {
-        let host = std::env::var("PAPERDOCK_HOST").unwrap();
+        let host = std::env::var("DRAGONPRINTER_HOST").unwrap();
         let ws = super::WsScanner::locate(&host).await.unwrap();
         let req = crate::escl::ScanRequest {
-            source: if std::env::var("PAPERDOCK_SOURCE").as_deref() == Ok("feeder") {
+            source: if std::env::var("DRAGONPRINTER_SOURCE").as_deref() == Ok("feeder") {
                 crate::escl::Source::Feeder
             } else {
                 crate::escl::Source::Platen
             },
-            color_mode: std::env::var("PAPERDOCK_COLOR").unwrap_or("Grayscale8".into()),
+            color_mode: std::env::var("DRAGONPRINTER_COLOR").unwrap_or("Grayscale8".into()),
             resolution: 75,
             paper: crate::escl::Paper::A4,
             duplex: false,
         };
         let cancel = std::sync::atomic::AtomicBool::new(false);
         let pages = ws.scan(&req, &cancel, |_| {}).await.unwrap();
-        std::fs::write(std::env::var("PAPERDOCK_RAW").unwrap(), &pages[0]).unwrap();
+        std::fs::write(std::env::var("DRAGONPRINTER_RAW").unwrap(), &pages[0]).unwrap();
         println!("raw {} bytes, head {:02x?}", pages[0].len(), &pages[0][..16]);
     }
 }

@@ -1,9 +1,11 @@
 [package]
-name = "paperdock"
+name = "dragonprinter"
 version = "0.1.2"
 description = "Cross-platform manager for HP LEDM/eSCL printers"
-authors = ["Simone"]
+authors = ["DRAGONCODER", "Simone"]
+license = "MIT"
 edition = "2024"
+rust-version = "1.100"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -11,7 +13,7 @@ edition = "2024"
 # The `_lib` suffix may seem redundant but it is necessary
 # to make the lib name unique and wouldn't conflict with the bin name.
 # This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
-name = "paperdock_lib"
+name = "dragonprinter_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
@@ -23,14 +25,32 @@ tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri-plugin-dialog = "2"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
-roxmltree = "0.20"
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+roxmltree = "0.21"
 thiserror = "2"
-mdns-sd = "0.13"
+mdns-sd = "0.22"
+# Local subnets for the port-scan fallback (already used by mdns-sd).
+if-addrs = "0.15"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
-base64 = "0.22"
-sys-locale = "0.3"
+base64 = "0.23"
 tokio = { version = "1", features = ["time", "macros"] }
+# Deflate for the black-and-white PDF pages.
+flate2 = "1"
+# Serial ports: RS-232 POS printers and paired Bluetooth printers (SPP).
+serialport = { version = "4.10", default-features = false }
+
+# USB printers straight over the cable (no driver). Windows uses the
+# print spooler instead, which owns USB printers there.
+[target.'cfg(not(windows))'.dependencies]
+rusb = { version = "0.9", features = ["vendored"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_Graphics_Printing",
+  "Win32_Storage_Xps",
+] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt", "macros"] }

@@ -3,6 +3,7 @@
 //! Many devices advertise only some services (e.g. the HP M276n announces
 //! `_ipp` but not `_uscan` even though it speaks eSCL), so we browse all of
 //! them and merge by host name. Results stream through `on_update`.
+//! `merge` also folds in what `netscan` and `installed` find.
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -35,6 +36,89 @@ pub struct Discovered {
     pub escl_root: Option<String>,
     /// IPP resource from the `rp` TXT record.
     pub ipp_resource: Option<String>,
+    /// How it was found: "bonjour", "network" (port scan), "installed".
+    pub sources: Vec<String>,
+    /// Answers only on raw port 9100, no IPP: most likely a thermal receipt
+    /// printer (ESC/POS), which DragonPrinter prints to differently.
+    pub raw_only: bool,
+}
+
+pub const SOURCE: &str = "bonjour";
+
+/// Identity for merging. Queues reached through the local CUPS server share
+/// the host `localhost`, so their resource tells them apart.
+pub fn key(d: &Discovered) -> String {
+    let host = d.host.trim_end_matches('.').to_ascii_lowercase();
+    if host == crate::installed::LOCAL_HOST {
+        format!("{host}|{}", d.ipp_resource.as_deref().unwrap_or(""))
+    } else {
+        host
+    }
+}
+
+fn is_local(d: &Discovered) -> bool {
+    d.host.trim_end_matches('.').eq_ignore_ascii_case(crate::installed::LOCAL_HOST)
+}
+
+/// Names compared loosely: Bonjour and CUPS escape spaces and brackets differently.
+fn loose_name(name: &str) -> String {
+    name.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+}
+
+/// Whether two finds are the same device: same host, a shared address, or a
+/// local CUPS queue and a network find of the printer behind it.
+fn same_device(a: &Discovered, b: &Discovered) -> bool {
+    if key(a) == key(b) {
+        return true;
+    }
+    match (is_local(a), is_local(b)) {
+        (false, false) => {
+            a.addresses.contains(&b.host) || b.addresses.contains(&a.host) || a.addresses.iter().any(|x| b.addresses.contains(x))
+        }
+        (true, true) => false,
+        _ => !a.name.is_empty() && loose_name(&a.name) == loose_name(&b.name),
+    }
+}
+
+/// Add `d` to `found`, folding it into an entry for the same device when
+/// there is one. A direct network route wins over the local CUPS one.
+pub fn merge(found: &mut BTreeMap<String, Discovered>, d: Discovered) {
+    let existing = found.iter().find(|(_, e)| same_device(e, &d)).map(|(k, _)| k.clone());
+    let Some(existing) = existing else {
+        found.insert(key(&d), d);
+        return;
+    };
+    let mut e = found.remove(&existing).expect("key just found");
+    if is_local(&e) && !is_local(&d) {
+        e.host = d.host.clone();
+        e.ipp_resource = None;
+    }
+    let e = found.entry(key(&e)).or_insert(e);
+    e.printer |= d.printer;
+    // IPP found any other way means it isn't a raw-only device.
+    e.raw_only = e.raw_only && d.raw_only;
+    e.scanner |= d.scanner;
+    // A CUPS queue path only makes sense with the `localhost` host.
+    let same_route = is_local(e) == is_local(&d);
+    e.escl_root = e.escl_root.take().or(d.escl_root);
+    if same_route {
+        e.ipp_resource = e.ipp_resource.take().or(d.ipp_resource);
+    }
+    // A bare IP from the port scan is the least descriptive name.
+    if e.name.parse::<std::net::IpAddr>().is_ok() {
+        e.name = d.name;
+    }
+    for a in d.addresses {
+        if !e.addresses.contains(&a) {
+            e.addresses.push(a);
+        }
+    }
+    e.addresses.sort_by_key(|a| a.contains(':'));
+    for s in d.sources {
+        if !e.sources.contains(&s) {
+            e.sources.push(s);
+        }
+    }
 }
 
 /// Blocking browse; run on a worker thread.
@@ -81,6 +165,8 @@ pub fn discover(timeout: Duration, mut on_update: impl FnMut(&[Discovered])) -> 
                     printer: false,
                     escl_root: None,
                     ipp_resource: None,
+                    sources: vec![SOURCE.to_string()],
+                    raw_only: false,
                 });
                 match *service {
                     USCAN | USCANS => {
@@ -118,4 +204,72 @@ pub fn discover(timeout: Duration, mut on_update: impl FnMut(&[Discovered])) -> 
     }
     let _ = mdns.shutdown();
     Ok(found.into_values().collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn d(host: &str, name: &str, addresses: &[&str], source: &str) -> Discovered {
+        Discovered {
+            host: host.into(),
+            name: name.into(),
+            addresses: addresses.iter().map(|a| a.to_string()).collect(),
+            scanner: false,
+            printer: true,
+            escl_root: None,
+            ipp_resource: None,
+            sources: vec![source.into()],
+            raw_only: false,
+        }
+    }
+
+    #[test]
+    fn same_printer_from_two_sources_is_one_entry() {
+        let mut found = BTreeMap::new();
+        merge(&mut found, d("npi1.local.", "HP M276n", &["192.168.0.50"], "bonjour"));
+        merge(&mut found, d("192.168.0.50", "192.168.0.50", &["192.168.0.50"], "network"));
+        assert_eq!(found.len(), 1);
+        let e = found.values().next().unwrap();
+        assert_eq!(e.name, "HP M276n");
+        assert_eq!(e.sources, vec!["bonjour", "network"]);
+    }
+
+    #[test]
+    fn scan_name_is_replaced_by_a_better_one() {
+        let mut found = BTreeMap::new();
+        merge(&mut found, d("192.168.0.50", "192.168.0.50", &["192.168.0.50"], "network"));
+        merge(&mut found, d("192.168.0.50", "Office", &["192.168.0.50"], "installed"));
+        assert_eq!(found.values().next().unwrap().name, "Office");
+    }
+
+    #[test]
+    fn local_cups_queues_stay_separate() {
+        let mut found = BTreeMap::new();
+        let mut a = d("localhost", "A", &[], "installed");
+        a.ipp_resource = Some("printers/A".into());
+        let mut b = d("localhost", "B", &[], "installed");
+        b.ipp_resource = Some("printers/B".into());
+        merge(&mut found, a);
+        merge(&mut found, b);
+        assert_eq!(found.len(), 2);
+    }
+
+    #[test]
+    fn cups_queue_and_bonjour_find_of_one_printer_merge_either_order() {
+        let mut queue = d("localhost", "HP LaserJet Pro MFP M126nw[DAE2C8]", &[], "installed");
+        queue.ipp_resource = Some("printers/HP".into());
+        let bonjour = d("DEVDAE2C8.local.", "HP LaserJet Pro MFP M126nw [DAE2C8]", &["169.254.38.252"], "bonjour");
+        for order in [[queue.clone(), bonjour.clone()], [bonjour, queue]] {
+            let mut found = BTreeMap::new();
+            for x in order {
+                merge(&mut found, x);
+            }
+            assert_eq!(found.len(), 1);
+            let e = found.values().next().unwrap();
+            assert_eq!(e.host, "DEVDAE2C8.local.", "direct route wins");
+            assert_eq!(e.ipp_resource, None);
+            assert_eq!(e.sources.len(), 2);
+        }
+    }
 }

@@ -1,25 +1,41 @@
 import { useState } from "react";
-import { Discovered } from "../api";
-import { Button, Field, Icon, LinearProgress } from "../components";
+import { deviceKey, Discovered, DiscoverySource } from "../api";
+import { Button, Field, Icon, IconButton, LinearProgress } from "../components";
+import { parseRangeText, rangeProblem } from "../searchPrefs";
+import { formatMs, ReachMap, reachState, sortByReach } from "../reach";
 import { useI18n } from "../i18n";
 
 /** Devices found on the network, plus a field to type an address. */
 export default function DevicePicker({
   found,
+  reach = {},
   searching,
   searchDone,
   current,
   onSearch,
   onPick,
   onManual,
+  onForget,
+  ranges,
+  onRanges,
+  lastUsed = null,
 }: {
   found: Discovered[];
+  /** Whether each printer answers and how fast; sorts the list closest first. */
+  reach?: ReachMap;
   searching: boolean;
   searchDone: boolean;
   current: string | null;
   onSearch: () => void;
   onPick: (d: Discovered) => void;
   onManual: (host: string) => void;
+  /** Stop remembering a printer added by hand. */
+  onForget: (host: string) => void;
+  /** Extra address ranges every search covers. */
+  ranges: string[];
+  onRanges: (r: string[]) => void;
+  /** The device picked last time, labelled so it is easy to pick again. */
+  lastUsed?: string | null;
 }) {
   const { t } = useI18n();
   const [draft, setDraft] = useState("");
@@ -27,6 +43,19 @@ export default function DevicePicker({
 
   const kind = (d: Discovered) =>
     d.printer && d.scanner ? t("devices.kindBoth") : d.scanner ? t("devices.kindScanner") : t("devices.kindPrinter");
+  const sourceLabel: Record<DiscoverySource, string> = {
+    bonjour: t("devices.sourceBonjour"),
+    network: t("devices.sourceNetwork"),
+    installed: t("devices.sourceInstalled"),
+    manual: t("devices.sourceManual"),
+  };
+  const [editRanges, setEditRanges] = useState(false);
+  const [rangeText, setRangeText] = useState(ranges.join("\n"));
+  const lines = parseRangeText(rangeText);
+  const problems = lines.map((l) => [l, rangeProblem(l)] as const).filter(([, p]) => p);
+  // Printers reached through the computer (USB) have no network address to show.
+  const where = (d: Discovered) =>
+    d.host === "localhost" ? t("devices.viaComputer") : (d.addresses[0] ?? d.host);
 
   return (
     <div>
@@ -41,10 +70,19 @@ export default function DevicePicker({
       <div className="picker-list">
         {found.length > 0 ? (
           <ul className="list plain">
-            {found.map((d) => {
-              const active = d.host === current;
+            {sortByReach(found, reach).map((d) => {
+              const key = deviceKey(d);
+              const active = key === current;
+              const state = reachState(d, reach);
+              const ms = reach[key]?.ms;
+              const status =
+                state === "online"
+                  ? ms != null
+                    ? t("devices.onlineMs", { ms: formatMs(ms) })
+                    : t("devices.online")
+                  : t(`devices.reach_${state}`);
               return (
-                <li key={d.host}>
+                <li key={key}>
                   <button
                     type="button"
                     className={active ? "list-row selected" : "list-row"}
@@ -55,11 +93,28 @@ export default function DevicePicker({
                     <span className="body">
                       <span className="headline">{d.name}</span>
                       <span className="supporting">
-                        {kind(d)}, {d.addresses[0] ?? d.host}
+                        {kind(d)}, {where(d)}
                       </span>
+                      <span className={`reach reach-${state}`}>
+                        <span className="reach-dot" aria-hidden />
+                        {status}
+                      </span>
+                      {((d.sources && d.sources.length > 0) || key === lastUsed) && (
+                        <span className="sources">
+                          {key === lastUsed && <span className="source-chip last-used">{t("devices.lastUsed")}</span>}
+                          {(d.sources ?? []).map((s) => (
+                            <span key={s} className="source-chip">
+                              {sourceLabel[s] ?? s}
+                            </span>
+                          ))}
+                        </span>
+                      )}
                     </span>
                     {active && <Icon name="check" />}
                   </button>
+                  {d.sources?.includes("manual") && (
+                    <IconButton icon="delete" label={t("devices.forget", { name: d.name })} onClick={() => onForget(d.host)} />
+                  )}
                 </li>
               );
             })}
@@ -68,6 +123,52 @@ export default function DevicePicker({
           <p className="picker-note">
             {searchDone ? t("sidebar.noneFound") : searching ? t("devices.lookingFor") : t("devices.notSearched")}
           </p>
+        )}
+      </div>
+
+      <div className="picker-ranges">
+        {editRanges ? (
+          <>
+            <Field
+              label={t("devices.moreNetworks")}
+              hint={problems.length ? t(`devices.range_${problems[0][1]}`, { range: problems[0][0] }) : t("devices.moreNetworksHint")}
+              error={problems.length > 0}
+            >
+              <textarea
+                rows={3}
+                spellCheck={false}
+                placeholder={"192.168.1.0/24\n10.0.5.20-10.0.5.60"}
+                value={rangeText}
+                onChange={(e) => setRangeText(e.target.value)}
+              />
+            </Field>
+            <div className="row">
+              <Button
+                variant="text"
+                onClick={() => {
+                  setRangeText(ranges.join("\n"));
+                  setEditRanges(false);
+                }}
+              >
+                {t("common.cancel")}
+              </Button>
+              <Button
+                variant="tonal"
+                icon="search"
+                disabled={problems.length > 0 || searching}
+                onClick={() => {
+                  onRanges(lines);
+                  setEditRanges(false);
+                }}
+              >
+                {t("devices.saveAndSearch")}
+              </Button>
+            </div>
+          </>
+        ) : (
+          <Button variant="text" icon="lan" onClick={() => setEditRanges(true)}>
+            {ranges.length ? t("devices.moreNetworksN", { n: ranges.length }) : t("devices.moreNetworksAdd")}
+          </Button>
         )}
       </div>
 
