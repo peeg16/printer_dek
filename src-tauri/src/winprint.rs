@@ -124,8 +124,10 @@ pub fn print_bitmaps(name: &str, pages: &BitPages, dpi: u32, copies: u32) -> Res
         if unsafe { StartDocW(dc, &info) } <= 0 {
             return Err(last_error("StartDoc"));
         }
-        let (px, py) = unsafe { (GetDeviceCaps(dc, LOGPIXELSX), GetDeviceCaps(dc, LOGPIXELSY)) };
-        let (ox, oy) = unsafe { (GetDeviceCaps(dc, PHYSICALOFFSETX), GetDeviceCaps(dc, PHYSICALOFFSETY)) };
+        // windows-sys 0.61 declares the index as i32 but the constants as u32.
+        let caps = |i: u32| unsafe { GetDeviceCaps(dc, i as i32) };
+        let (px, py) = (caps(LOGPIXELSX as u32), caps(LOGPIXELSY as u32));
+        let (ox, oy) = (caps(PHYSICALOFFSETX as u32), caps(PHYSICALOFFSETY as u32));
         for _ in 0..copies.clamp(1, 99) {
             for (size, bits) in pages.pages() {
                 // DIB rows are padded to 4 bytes.
