@@ -4,36 +4,40 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Download DragonPrinter</title>
-<meta name="description" content="DragonPrinter for Windows, macOS and Linux: print POS bills and documents on any network printer, no drivers.">
+<meta name="description" content="Download DragonPrinter for Windows, macOS and Linux: POS and office printing without drivers.">
 <link rel="icon" href="logo.png">
 <style>
   /*
-   * Download page for DragonPrinter. Static: deploy this folder as is
-   * (Vercel, Netlify, any web host). The buttons always point at the newest
-   * GitHub release; set REPO below to your repository.
+   * DragonPrinter download page. Static: Vercel serves this folder as is.
+   * Version, files and dates come from the latest GitHub release; the files
+   * download through this site (/download, /dl in vercel.json).
    */
   :root {
-    --bg: #f7f8fa;
+    --bg: #f6f7f9;
     --surface: #ffffff;
-    --text: #15181d;
-    --muted: #5b6370;
-    --line: #e3e6eb;
+    --surface-2: #f0f2f5;
+    --text: #14171c;
+    --muted: #5a6270;
+    --line: #e2e5ea;
     --accent: #c2410c;
     --accent-text: #ffffff;
-    --accent-soft: #fff1e8;
+    --accent-soft: #fff2ea;
+    --ok: #15803d;
     --radius: 14px;
     color-scheme: light;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
-      --bg: #101216;
-      --surface: #181b21;
+      --bg: #0f1115;
+      --surface: #171a20;
+      --surface-2: #1e222a;
       --text: #eef0f3;
       --muted: #9aa3b0;
-      --line: #2a2f37;
+      --line: #2a2f38;
       --accent: #fb7a3c;
-      --accent-text: #1a0d05;
-      --accent-soft: #2a1a10;
+      --accent-text: #1b0d04;
+      --accent-soft: #2b1a10;
+      --ok: #4ade80;
       color-scheme: dark;
     }
   }
@@ -44,152 +48,256 @@
     color: var(--text);
     font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   }
-  main { max-width: 880px; margin: 0 auto; padding: 56px 20px 40px; }
-  .hero { display: grid; justify-items: center; text-align: center; gap: 12px; }
-  .hero img { width: 88px; height: 88px; }
-  h1 { font-size: clamp(30px, 6vw, 44px); line-height: 1.15; margin: 4px 0 0; letter-spacing: -0.02em; }
-  .tagline { color: var(--muted); font-size: 18px; max-width: 34em; margin: 0; }
-  .cta { margin-top: 20px; display: grid; justify-items: center; gap: 10px; }
+  a { color: var(--accent); }
+  a:focus-visible, button:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+  main { max-width: 920px; margin: 0 auto; padding: 0 20px 48px; }
+
+  /* ---- header */
+  .top {
+    display: flex; align-items: center; gap: 10px;
+    max-width: 920px; margin: 0 auto; padding: 18px 20px;
+    font-weight: 700;
+  }
+  .top img { width: 30px; height: 30px; }
+  .top .by { margin-left: auto; color: var(--muted); font-weight: 500; font-size: 14px; }
+
+  /* ---- hero */
+  .hero {
+    display: grid; grid-template-columns: 1fr auto; gap: 28px; align-items: center;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 20px;
+    padding: 32px; margin-top: 8px;
+  }
+  .hero h1 { margin: 0; font-size: clamp(28px, 5vw, 40px); line-height: 1.15; letter-spacing: -0.02em; }
+  .hero p { margin: 10px 0 0; color: var(--muted); max-width: 32em; }
+  .hero img.big { width: 112px; height: 112px; }
+  .version {
+    display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    margin-top: 18px; font-size: 14px; color: var(--muted);
+  }
+  .badge {
+    background: var(--accent-soft); color: var(--accent);
+    border-radius: 999px; padding: 3px 10px; font-weight: 700;
+  }
+  .actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 22px; }
   .btn {
     display: inline-flex; align-items: center; gap: 10px;
-    padding: 14px 26px; border-radius: 999px;
+    padding: 14px 24px; border-radius: 12px; border: 0;
     background: var(--accent); color: var(--accent-text);
-    font-weight: 650; font-size: 17px; text-decoration: none;
-    box-shadow: 0 6px 20px color-mix(in srgb, var(--accent) 30%, transparent);
+    font: 650 17px system-ui, sans-serif; text-decoration: none; cursor: pointer;
   }
   .btn:hover { filter: brightness(1.06); }
-  .btn:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
   .btn svg { width: 20px; height: 20px; flex: none; }
-  .btn[aria-disabled="true"] { opacity: 0.6; pointer-events: none; }
-  .meta { color: var(--muted); font-size: 14px; min-height: 1.5em; }
-  section { margin-top: 56px; }
-  h2 { font-size: 20px; margin: 0 0 16px; }
-  .platforms { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
-  .card {
-    background: var(--surface); border: 1px solid var(--line);
-    border-radius: var(--radius); padding: 18px;
+  .btn[aria-disabled="true"] { opacity: 0.55; pointer-events: none; }
+  .btn small { font-weight: 500; opacity: 0.85; font-size: 13px; }
+  .link-btn { color: var(--accent); font: 600 15px system-ui, sans-serif; padding: 8px 4px; text-decoration: none; }
+  .file-meta { font-size: 13px; color: var(--muted); margin-top: 8px; }
+
+  /* ---- sections */
+  section { margin-top: 40px; }
+  h2 { font-size: 22px; margin: 0 0 14px; letter-spacing: -0.01em; }
+
+  /* ---- after download: steps */
+  .thanks {
+    margin-top: 24px; background: var(--surface); border: 2px solid var(--accent);
+    border-radius: 20px; padding: 24px 28px;
   }
-  .card h3 { margin: 0 0 4px; font-size: 17px; }
-  .card p { margin: 0 0 12px; color: var(--muted); font-size: 14px; }
-  .card ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-  .card a { color: var(--accent); font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
-  .card a:hover { text-decoration: underline; }
-  .card.mine { border-color: var(--accent); background: var(--accent-soft); }
-  ol.steps { margin: 0; padding: 0; list-style: none; counter-reset: s; display: grid; gap: 12px; }
-  ol.steps li {
+  .thanks h2 { display: flex; align-items: center; gap: 10px; }
+  .thanks h2 svg { width: 26px; height: 26px; color: var(--ok); flex: none; }
+  .thanks .sub { margin: -6px 0 16px; color: var(--muted); overflow-wrap: anywhere; }
+  ol.steps { list-style: none; margin: 0; padding: 0; counter-reset: s; display: grid; gap: 12px; }
+  ol.steps > li {
     counter-increment: s; position: relative;
-    background: var(--surface); border: 1px solid var(--line);
-    border-radius: var(--radius); padding: 14px 16px 14px 56px;
+    background: var(--surface-2); border-radius: 12px; padding: 14px 16px 14px 58px;
   }
-  ol.steps li::before {
-    content: counter(s); position: absolute; left: 16px; top: 14px;
-    width: 26px; height: 26px; border-radius: 50%;
+  ol.steps > li::before {
+    content: counter(s); position: absolute; left: 16px; top: 13px;
+    width: 28px; height: 28px; border-radius: 50%;
     display: grid; place-items: center;
     background: var(--accent); color: var(--accent-text); font-weight: 700; font-size: 14px;
   }
   ol.steps b { display: block; }
-  ol.steps span { color: var(--muted); font-size: 14px; }
+  ol.steps span { color: var(--muted); font-size: 15px; overflow-wrap: anywhere; }
+  .path { font-weight: 600; color: var(--text); }
+  .hint { margin: 14px 0 0; font-size: 14px; color: var(--muted); }
+
+  /* ---- platforms */
+  .tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--line); margin-bottom: 18px; overflow-x: auto; }
+  .tab {
+    border: 0; background: none; padding: 10px 16px; font: 600 15px system-ui, sans-serif;
+    color: var(--muted); cursor: pointer; border-bottom: 3px solid transparent; margin-bottom: -1px; white-space: nowrap;
+  }
+  .tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
+  .panel { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 20px; }
+  .panel[hidden] { display: none; }
+  .box { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
+  .box h3 { margin: 0 0 4px; font-size: 16px; }
+  .box > p { margin: 0 0 12px; color: var(--muted); font-size: 14px; }
+  .files { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .files a {
+    display: flex; justify-content: space-between; gap: 12px; align-items: center;
+    padding: 10px 12px; border-radius: 10px; background: var(--surface-2);
+    text-decoration: none; color: var(--text);
+  }
+  .files a:hover { outline: 1px solid var(--accent); }
+  .files .name { font-weight: 600; overflow-wrap: anywhere; }
+  .files .what { display: block; font-weight: 400; font-size: 13px; color: var(--muted); }
+  .files .size { color: var(--muted); font-size: 13px; white-space: nowrap; }
   .note { font-size: 14px; color: var(--muted); }
-  .mac-cmd {
-    margin: 14px auto 0; width: 100%; max-width: 560px; text-align: left;
-    background: var(--surface); border: 1px solid var(--accent);
-    border-radius: var(--radius); padding: 14px 16px;
+  code { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--bg); padding: 1px 5px; border-radius: 5px; overflow-wrap: anywhere; }
+
+  /* ---- versions */
+  .versions { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .versions li {
+    display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px;
   }
-  .mac-cmd b { display: block; margin-bottom: 4px; }
-  .mac-cmd p { margin: 0 0 10px; color: var(--muted); font-size: 14px; }
-  .cmd-row { display: flex; gap: 8px; align-items: stretch; }
-  .cmd-row code {
-    flex: 1; min-width: 0; display: block; padding: 10px 12px;
-    overflow-x: auto; white-space: nowrap; border-radius: 8px;
+  .versions b { font-size: 16px; }
+  .versions .when { color: var(--muted); font-size: 14px; }
+  .versions .tag { font-size: 12px; font-weight: 700; color: var(--ok); }
+
+  footer { margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; text-align: center; }
+
+  @media (max-width: 720px) {
+    .hero { grid-template-columns: 1fr; padding: 24px; }
+    .hero img.big { display: none; }
+    .panel { grid-template-columns: 1fr; }
+    .thanks { padding: 20px; }
   }
-  .copy-btn {
-    flex: none; border: 0; border-radius: 8px; padding: 0 14px;
-    background: var(--accent); color: var(--accent-text);
-    font: 600 14px system-ui, sans-serif; cursor: pointer;
-  }
-  .copy-btn:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-  .card .mac-cmd { margin: 12px 0 0; padding: 10px; border-color: var(--line); }
-  code { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--line); padding: 1px 5px; border-radius: 5px; }
-  footer { margin-top: 56px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; text-align: center; }
-  footer a { color: inherit; }
 </style>
 </head>
 <body>
+<header class="top">
+  <img src="logo.png" alt="" width="30" height="30">
+  <span>DragonPrinter</span>
+  <span class="by">by DRAGONCODER</span>
+</header>
+
 <main>
+  <!-- ======== hero: version + one button for this computer -->
   <div class="hero">
-    <img src="logo.png" alt="" width="88" height="88">
-    <h1>DragonPrinter</h1>
-    <p class="tagline">Print POS bills and documents on any network printer. No drivers, no vendor software.</p>
-    <div class="cta">
-      <a id="main-btn" class="btn" href="#all" aria-disabled="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16"/></svg>
-        <span id="main-label">Looking for the latest version…</span>
-      </a>
-      <div class="meta" id="main-meta"></div>
+    <div>
+      <h1>Download DragonPrinter</h1>
+      <p>Print POS bills and documents on any printer. No drivers, no vendor software.</p>
+      <div class="version" id="version-line">
+        <span class="badge">Checking latest version…</span>
+      </div>
+      <div class="actions">
+        <a id="main-btn" class="btn" href="#platforms" aria-disabled="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16"/></svg>
+          <span id="main-label">Download</span>
+        </a>
+        <a class="link-btn" href="#platforms">Other platforms</a>
+      </div>
+      <div class="file-meta" id="main-meta"></div>
     </div>
-    <div class="mac-cmd" id="mac-cmd-hero" hidden>
-      <b>Mac: install without the security warning</b>
-      <p>Open <b style="display:inline">Terminal</b> (Applications → Utilities), paste this line and press Return. DragonPrinter is installed and opens by itself.</p>
-      <div class="cmd-row"><code data-cmd></code><button type="button" class="copy-btn" data-copy>Copy</button></div>
-    </div>
+    <img class="big" src="logo.png" alt="" width="112" height="112">
   </div>
 
-  <section id="all" aria-labelledby="all-h">
-    <h2 id="all-h">All downloads</h2>
-    <div class="platforms">
-      <div class="card" data-os="windows">
-        <h3>Windows</h3>
-        <p>Windows 10 and 11</p>
-        <ul data-list="windows"><li class="note">Loading…</li></ul>
-      </div>
-      <div class="card" data-os="mac">
-        <h3>macOS</h3>
-        <p>Apple silicon and Intel</p>
-        <ul data-list="mac"><li class="note">Loading…</li></ul>
-        <div class="mac-cmd">
-          <p>No warning: paste in Terminal</p>
-          <div class="cmd-row"><code data-cmd></code><button type="button" class="copy-btn" data-copy>Copy</button></div>
-        </div>
-      </div>
-      <div class="card" data-os="linux">
-        <h3>Linux</h3>
-        <p>AppImage, Debian/Ubuntu, Fedora</p>
-        <ul data-list="linux"><li class="note">Loading…</li></ul>
-      </div>
+  <!-- ======== shown after a download starts: what to do next -->
+  <div class="thanks" id="thanks" hidden tabindex="-1">
+    <h2>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m8 12 3 3 5-6"/></svg>
+      <span>Your download has started</span>
+    </h2>
+    <p class="sub" id="thanks-sub"></p>
+    <ol class="steps" id="thanks-steps"></ol>
+    <p class="hint">Download didn't start? <a href="#" id="retry">Click here to try again</a>.</p>
+  </div>
+
+  <!-- ======== every platform: files + install steps -->
+  <section id="platforms" aria-labelledby="platforms-h">
+    <h2 id="platforms-h">All platforms</h2>
+    <div class="tabs" role="tablist" aria-label="Operating system">
+      <button class="tab" role="tab" id="tab-windows" aria-controls="panel-windows" data-os="windows">Windows</button>
+      <button class="tab" role="tab" id="tab-mac" aria-controls="panel-mac" data-os="mac">macOS</button>
+      <button class="tab" role="tab" id="tab-linux" aria-controls="panel-linux" data-os="linux">Linux</button>
+    </div>
+    <div class="panel" role="tabpanel" id="panel-windows" aria-labelledby="tab-windows" data-panel="windows">
+      <div class="box"><h3>Files</h3><p>Windows 10 and 11 (64-bit)</p><ul class="files" data-files="windows"><li class="note">Loading…</li></ul></div>
+      <div class="box"><h3>How to install</h3><ol class="steps" data-steps="windows"></ol></div>
+    </div>
+    <div class="panel" role="tabpanel" id="panel-mac" aria-labelledby="tab-mac" data-panel="mac" hidden>
+      <div class="box"><h3>Files</h3><p>macOS 11 or later · Apple silicon and Intel</p><ul class="files" data-files="mac"><li class="note">Loading…</li></ul></div>
+      <div class="box"><h3>How to install</h3><ol class="steps" data-steps="mac"></ol></div>
+    </div>
+    <div class="panel" role="tabpanel" id="panel-linux" aria-labelledby="tab-linux" data-panel="linux" hidden>
+      <div class="box"><h3>Files</h3><p>64-bit · Ubuntu/Debian, Fedora and others</p><ul class="files" data-files="linux"><li class="note">Loading…</li></ul></div>
+      <div class="box"><h3>How to install</h3><ol class="steps" data-steps="linux"></ol></div>
     </div>
   </section>
 
+  <!-- ======== after installing -->
   <section aria-labelledby="setup-h">
-    <h2 id="setup-h">Set it up at the counter</h2>
+    <h2 id="setup-h">Connect your POS</h2>
     <ol class="steps">
-      <li><b>Install it on the shop computer</b><span>The computer on the same network as the printer. Open the file you downloaded and follow the installer.</span></li>
-      <li><b>First open</b><span>Windows: if SmartScreen appears, choose “More info” → “Run anyway”. macOS: if it says “DragonPrinter Not Opened”, click Done, then System Settings → Privacy &amp; Security → scroll down → “Open Anyway” → enter your password. Only needed once.</span></li>
-      <li><b>Turn on the POS connection</b><span>Open a printer → Auto print → turn on “Virtual printers” (and the print service if your POS sends bills by API).</span></li>
-      <li><b>Print the first bill from the POS</b><span>Choose “DragonPrinter Receipts” as the printer. The bell shows the job: pick your printer and it becomes the default. Every bill after that prints by itself.</span></li>
+      <li><b>Open DragonPrinter on the shop computer</b><span>The computer on the same network as the printer.</span></li>
+      <li><b>Turn on the POS connection</b><span>Open your printer → <span class="path">Auto print</span> → turn on <span class="path">Virtual printers</span>.</span></li>
+      <li><b>Print the first bill from your POS</b><span>Choose <span class="path">DragonPrinter Receipts</span> as the printer.</span></li>
+      <li><b>Pick your printer once</b><span>The bell shows the bill: choose your printer and it becomes the default. Every bill after that prints by itself.</span></li>
     </ol>
   </section>
 
-  <footer>
-    <span id="version-line">DragonPrinter by DRAGONCODER</span>
-  </footer>
+  <!-- ======== versions -->
+  <section aria-labelledby="versions-h">
+    <h2 id="versions-h">Versions</h2>
+    <ul class="versions" id="versions"><li class="note">Loading…</li></ul>
+  </section>
+
+  <footer>DragonPrinter by DRAGONCODER</footer>
 </main>
 
 <script>
-  // ---- the PUBLIC repo that holds only the installers (the code repo can be private).
-  // Where the installers are: the public releases repo first; until it has a
-  // release, the code repo (while that one is public). Each has its own
-  // /download path on this site (see vercel.json).
+  // Where the installers are published: the public releases repo first; until
+  // it has a release, the code repo. Each has its own path on this site.
   const SOURCES = [
     { repo: "peeg16/dragonprinter-releases", path: "/download/" },
     { repo: "peeg16/printer_dek", path: "/dl/" },
   ];
   let base = SOURCES[0].path;
-
-  // Files are served from this site (/download/<file>, see vercel.json), so
-  // visitors download without leaving the page or seeing GitHub.
   const fileUrl = (a) => `${base}${encodeURIComponent(a.name)}`;
 
-  // Which computer is this?
+  const NAMES = { windows: "Windows", mac: "macOS", linux: "Linux" };
+
+  // Files a release has, best first; "what" is shown under the file name.
+  const KINDS = {
+    windows: [
+      { re: /-setup\.exe$/i, what: "Installer (recommended)" },
+      { re: /\.msi$/i, what: "MSI package, for IT / many computers" },
+    ],
+    mac: [{ re: /\.dmg$/i, what: "Disk image, Apple silicon and Intel" }],
+    linux: [
+      { re: /\.AppImage$/i, what: "AppImage, runs on most distributions" },
+      { re: /\.deb$/i, what: "Ubuntu / Debian package" },
+      { re: /\.rpm$/i, what: "Fedora / openSUSE package" },
+    ],
+  };
+
+  // Step-by-step install, per computer. {file} etc. = downloaded file names.
+  const STEPS = {
+    windows: [
+      ["Open the downloaded file", "Find <span class='path'>{file}</span> in your Downloads folder (or at the bottom of the browser) and double-click it."],
+      ["If Windows says “Windows protected your PC”", "Click <span class='path'>More info</span>, then <span class='path'>Run anyway</span>. This appears only once."],
+      ["Install", "Click <span class='path'>Next</span> and <span class='path'>Install</span>, then <span class='path'>Finish</span>."],
+      ["Open DragonPrinter", "From the Start menu or the desktop shortcut."],
+    ],
+    mac: [
+      ["Open the downloaded file", "Find <span class='path'>{file}</span> in your Downloads folder and double-click it."],
+      ["Drag DragonPrinter into Applications", "In the window that opens, drag the DragonPrinter icon onto the Applications folder."],
+      ["Open DragonPrinter", "From Applications or Launchpad."],
+      ["If macOS says “DragonPrinter Not Opened”", "Click <span class='path'>Done</span>. Open <span class='path'>System Settings → Privacy &amp; Security</span>, scroll down, click <span class='path'>Open Anyway</span> and enter your password. Needed only the first time."],
+    ],
+    linux: [
+      ["AppImage", "Make it runnable once: <code>chmod +x {appimage}</code>, then double-click it."],
+      ["Or install the package", "Ubuntu/Debian: <code>sudo apt install ./{deb}</code> · Fedora: <code>sudo dnf install ./{rpm}</code>"],
+      ["Open DragonPrinter", "From your applications menu."],
+    ],
+  };
+
+  const mb = (n) => (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + " MB";
+  const date = (s) => new Date(s).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const DEFAULT_NAMES = { file: "the downloaded file", appimage: "DragonPrinter.AppImage", deb: "dragonprinter.deb", rpm: "dragonprinter.rpm" };
+
   function detectOs() {
     const p = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
     const ua = navigator.userAgent || "";
@@ -199,106 +307,130 @@
     return null;
   }
 
-  // Installer files tauri-action attaches to a release, best first.
-  const KINDS = {
-    windows: [
-      { re: /-setup\.exe$/i, label: "Installer (.exe)" },
-      { re: /\.msi$/i, label: "Installer for IT (.msi)" },
-    ],
-    mac: [{ re: /\.dmg$/i, label: "Disk image (.dmg)" }],
-    linux: [
-      { re: /\.AppImage$/i, label: "AppImage" },
-      { re: /\.deb$/i, label: "Debian / Ubuntu (.deb)" },
-      { re: /\.rpm$/i, label: "Fedora / openSUSE (.rpm)" },
-    ],
-  };
-  const NAMES = { windows: "Windows", mac: "macOS", linux: "Linux" };
-  const mb = (n) => (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + " MB";
+  function renderSteps(ol, os, names) {
+    const n = { ...DEFAULT_NAMES, ...Object.fromEntries(Object.entries(names).filter(([, v]) => v)) };
+    ol.innerHTML = STEPS[os]
+      .map(([title, body]) => `<li><b>${title}</b><span>${body.replace(/\{(\w+)\}/g, (_, k) => esc(n[k] ?? ""))}</span></li>`)
+      .join("");
+  }
 
-  // No release yet (or GitHub unreachable): say so, without links elsewhere.
-  function fail() {
-    document.getElementById("main-label").textContent = "Download coming soon";
-    document.getElementById("main-meta").textContent = "The installers are being prepared. Please check back shortly.";
-    document.querySelectorAll("[data-list]").forEach((ul) => {
-      ul.innerHTML = `<li class="note">Coming soon.</li>`;
+  // ---- tabs
+  const tabs = [...document.querySelectorAll(".tab")];
+  function selectTab(os) {
+    for (const t of tabs) {
+      const on = t.dataset.os === os;
+      t.setAttribute("aria-selected", String(on));
+      t.tabIndex = on ? 0 : -1;
+      document.querySelector(`[data-panel="${t.dataset.os}"]`).hidden = !on;
+    }
+  }
+  tabs.forEach((t, i) => {
+    t.addEventListener("click", () => selectTab(t.dataset.os));
+    t.addEventListener("keydown", (e) => {
+      const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+      if (!d) return;
+      const next = tabs[(i + d + tabs.length) % tabs.length];
+      selectTab(next.dataset.os);
+      next.focus();
     });
+  });
+
+  // ---- after a download starts: show the steps for that file
+  function showThanks(os, a, names) {
+    const box = document.getElementById("thanks");
+    document.getElementById("thanks-sub").textContent = `${a.name} · ${mb(a.size)}. Install it on ${NAMES[os]} in a few steps:`;
+    renderSteps(document.getElementById("thanks-steps"), os, { ...names, file: a.name });
+    document.getElementById("retry").href = fileUrl(a);
+    document.getElementById("retry").setAttribute("download", a.name);
+    box.hidden = false;
+    box.scrollIntoView({ behavior: "smooth", block: "start" });
+    box.focus({ preventScroll: true });
+  }
+
+  function noRelease() {
+    document.getElementById("version-line").innerHTML = `<span class="badge">Coming soon</span><span>The first version is being prepared.</span>`;
+    document.getElementById("main-label").textContent = "Download coming soon";
+    for (const ul of document.querySelectorAll("[data-files]")) ul.innerHTML = `<li class="note">Coming soon.</li>`;
+    document.getElementById("versions").innerHTML = `<li class="note">No versions yet.</li>`;
+  }
+
+  async function fetchReleases() {
+    for (const src of SOURCES) {
+      try {
+        const r = await fetch(`https://api.github.com/repos/${src.repo}/releases?per_page=10`, { headers: { Accept: "application/vnd.github+json" } });
+        if (!r.ok) continue;
+        const list = (await r.json()).filter((x) => !x.draft && !x.prerelease);
+        if (list.length) {
+          base = src.path;
+          return list;
+        }
+      } catch {
+        /* try the next source */
+      }
+    }
+    return [];
   }
 
   async function load() {
     const os = detectOs();
-    if (os) document.querySelector(`.card[data-os="${os}"]`).classList.add("mine");
-    if (os === "mac") document.getElementById("mac-cmd-hero").hidden = false;
-    let release;
-    try {
-      for (const src of SOURCES) {
-        const r = await fetch(`https://api.github.com/repos/${src.repo}/releases/latest`, { headers: { Accept: "application/vnd.github+json" } });
-        if (!r.ok) continue;
-        release = await r.json();
-        base = src.path;
-        break;
-      }
-      if (!release) throw new Error("no release");
-    } catch {
-      return fail();
+    selectTab(os ?? "windows");
+    for (const k of Object.keys(STEPS)) renderSteps(document.querySelector(`[data-steps="${k}"]`), k, {});
+
+    const releases = await fetchReleases();
+    if (!releases.length) return noRelease();
+    const latest = releases[0];
+    const version = latest.tag_name.replace(/^v/, "");
+    const assets = latest.assets || [];
+
+    document.getElementById("version-line").innerHTML =
+      `<span class="badge">Version ${esc(version)}</span><span>Released ${esc(date(latest.published_at))}</span>`;
+
+    // Files and install steps per platform.
+    const best = {};
+    const names = {};
+    for (const a of assets) {
+      if (/\.AppImage$/i.test(a.name)) names.appimage = a.name;
+      if (/\.deb$/i.test(a.name)) names.deb = a.name;
+      if (/\.rpm$/i.test(a.name)) names.rpm = a.name;
     }
-    const assets = release.assets || [];
-    const pick = {};
     for (const [key, kinds] of Object.entries(KINDS)) {
-      const ul = document.querySelector(`[data-list="${key}"]`);
+      const ul = document.querySelector(`[data-files="${key}"]`);
       ul.innerHTML = "";
       for (const k of kinds) {
-        const a = assets.find((x) => k.re.test(x.name) && !/\.sig$/.test(x.name));
+        const a = assets.find((x) => k.re.test(x.name));
         if (!a) continue;
-        pick[key] ??= a;
+        best[key] ??= a;
         const li = document.createElement("li");
-        const link = document.createElement("a");
-        link.href = fileUrl(a);
-        link.setAttribute("download", a.name);
-        link.textContent = `${k.label} · ${mb(a.size)}`;
-        li.append(link);
+        li.innerHTML = `<a href="${fileUrl(a)}" download="${esc(a.name)}"><span class="name">${esc(a.name)}<span class="what">${esc(k.what)}</span></span><span class="size">${mb(a.size)}</span></a>`;
+        li.querySelector("a").addEventListener("click", () => showThanks(key, a, names));
         ul.append(li);
       }
-      if (!ul.children.length) ul.innerHTML = `<li class="note">Not available for this version.</li>`;
+      if (!ul.children.length) ul.innerHTML = `<li class="note">Not available in this version.</li>`;
+      renderSteps(document.querySelector(`[data-steps="${key}"]`), key, { ...names, file: best[key]?.name });
     }
-    const version = (release.tag_name || "").replace(/^v/, "");
-    document.getElementById("version-line").textContent = `DragonPrinter ${version} by DRAGONCODER`;
+
+    // The big button: this computer's file.
     const btn = document.getElementById("main-btn");
     const label = document.getElementById("main-label");
     const meta = document.getElementById("main-meta");
-    const a = os && pick[os];
+    const a = os && best[os];
     if (a) {
       btn.href = fileUrl(a);
       btn.setAttribute("download", a.name);
-      label.textContent = `Download for ${NAMES[os]}`;
-      meta.textContent = `Version ${version} · ${mb(a.size)} · free`;
+      label.innerHTML = `Download for ${NAMES[os]} <small>· ${esc(version)}</small>`;
+      meta.textContent = `${a.name} · ${mb(a.size)} · Free`;
+      btn.addEventListener("click", () => showThanks(os, a, names));
     } else {
-      btn.href = "#all";
-      label.textContent = "Choose your computer below";
-      meta.textContent = `Version ${version}`;
+      btn.href = "#platforms";
+      label.textContent = "Choose your computer";
+      meta.textContent = "Pick Windows, macOS or Linux below.";
     }
     btn.removeAttribute("aria-disabled");
-  }
-  // One-line Mac installer (install-mac.sh on this site): curl downloads are
-  // not quarantined, so macOS opens the app without the "Not Opened" warning.
-  const MAC_CMD = `curl -fsSL ${location.origin}/install-mac.sh | bash`;
-  document.querySelectorAll("[data-cmd]").forEach((c) => (c.textContent = MAC_CMD));
-  document.querySelectorAll("[data-copy]").forEach((b) =>
-    b.addEventListener("click", async () => {
-      try {
-        await navigator.clipboard.writeText(MAC_CMD);
-        b.textContent = "Copied";
-      } catch {
-        const r = document.createRange();
-        r.selectNodeContents(b.previousElementSibling);
-        const sel = getSelection();
-        sel.removeAllRanges();
-        sel.addRange(r);
-        b.textContent = "Press ⌘C";
-      }
-      setTimeout(() => (b.textContent = "Copy"), 2000);
-    }),
-  );
 
+    document.getElementById("versions").innerHTML = releases
+      .map((r, i) => `<li><b>Version ${esc(r.tag_name.replace(/^v/, ""))}</b><span class="when">${esc(date(r.published_at))}</span>${i === 0 ? '<span class="tag">LATEST</span>' : ""}</li>`)
+      .join("");
+  }
   load();
 </script>
 </body>
