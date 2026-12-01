@@ -409,6 +409,8 @@ export const api = {
   serviceStatus: () => invoke<ServiceStatus>("service_status"),
   remoteJobTake: async (id: number) => new Uint8Array(await invoke<ArrayBuffer>("remote_job_take", { id })),
   remoteJobFinish: (id: number, outcome: RemoteOutcome) => invoke<boolean>("remote_job_finish", { id, outcome }),
+  /** Found devices' `.local` names and addresses, so connections don't depend on name lookup (Windows). */
+  rememberHosts: (devices: { host: string; addresses: string[] }[]) => invoke<void>("remember_hosts", { devices }),
   /** A bill from the cloud relay, printed like a print-service job; resolves when it is done. */
   cloudSubmit: (job: {
     document: string;

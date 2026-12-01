@@ -23,7 +23,8 @@ impl Printer {
         let base = if host.starts_with("http://") || host.starts_with("https://") {
             host.to_string()
         } else {
-            format!("http://{host}")
+            // A `.local` name goes to its learned address (Windows often can't resolve it).
+            format!("http://{}", crate::hosts::best(host))
         };
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(30))

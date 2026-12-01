@@ -105,6 +105,7 @@ fn probe(host: &str) -> Result<Endpoint> {
         ),
         id = message_id()
     );
+    let host = crate::hosts::best(host);
     let host = host.trim_start_matches('[').trim_end_matches(']').trim_end_matches('.');
     let addresses: Vec<SocketAddr> = (host, 3702).to_socket_addrs()?.collect();
     probe_addresses(&msg, addresses)

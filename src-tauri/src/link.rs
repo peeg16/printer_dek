@@ -42,7 +42,8 @@ pub fn send(link: &Link, data: &[u8]) -> Result<()> {
 }
 
 fn send_tcp(host: &str, port: u16, data: &[u8]) -> Result<()> {
-    let addr: SocketAddr = (host, port)
+    let target = crate::hosts::best(host);
+    let addr: SocketAddr = (target.as_str(), port)
         .to_socket_addrs()?
         .next()
         .ok_or_else(|| Error::invalid_with("host_unknown", &[("host", host.to_string())]))?;

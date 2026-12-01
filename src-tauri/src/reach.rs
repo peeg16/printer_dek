@@ -39,8 +39,9 @@ fn connect_ms(addr: &SocketAddr) -> Option<f64> {
 /// Check one printer. The first connect can include address lookup on the
 /// network (ARP), so the faster of two tries is reported.
 pub fn check(host: &str) -> Reach {
+    let target = crate::hosts::best(host);
     for port in PORTS {
-        let Some(addr) = resolve(host, port) else { break };
+        let Some(addr) = resolve(&target, port) else { break };
         if let Some(first) = connect_ms(&addr) {
             let ms = connect_ms(&addr).map_or(first, |second| first.min(second));
             return Reach { host: host.to_string(), online: true, ms: Some((ms * 10.0).round() / 10.0) };

@@ -225,7 +225,7 @@ fn http_client(timeout: Duration) -> Result<reqwest::Client> {
 
 /// Send one IPP request to `path` on the printer.
 async fn post(http: &reqwest::Client, host: &str, path: &str, body: Vec<u8>) -> Result<(u16, Attributes)> {
-    let url = format!("http://{host}:631/{path}");
+    let url = format!("http://{}:631/{path}", crate::hosts::best(host));
     let resp = http
         .post(&url)
         .header("Content-Type", "application/ipp")

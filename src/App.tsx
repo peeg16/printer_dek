@@ -261,6 +261,12 @@ function Shell() {
     }
   }, []);
 
+  // `.local` names → addresses for the backend (from the saved list at start,
+  // then every search), so Windows reaches Bonjour printers by IP.
+  useEffect(() => {
+    api.rememberHosts(found.map(({ host, addresses }) => ({ host, addresses }))).catch(() => {});
+  }, [found]);
+
   // Whether each listed printer answers, and how fast: rechecked whenever
   // the list changes (the background refresh, so about every minute).
   const [reach, setReach] = useState<ReachMap>({});

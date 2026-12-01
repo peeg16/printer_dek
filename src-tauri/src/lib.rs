@@ -7,6 +7,7 @@ mod discovery;
 mod error;
 mod escl;
 mod escpos;
+mod hosts;
 mod installed;
 mod ipp;
 mod ippserver;
@@ -79,6 +80,7 @@ fn add_found(app: &AppHandle, found: &Found, list: Vec<discovery::Discovered>) {
     let snapshot: Vec<_> = {
         let mut f = lock(found);
         for d in list {
+            hosts::remember(&d.host, &d.addresses);
             discovery::merge(&mut f, d);
         }
         f.values().cloned().collect()
@@ -789,6 +791,21 @@ fn remote_job_take(state: State<'_, AppState>, id: u64) -> Result<tauri::ipc::Re
         .ok_or_else(|| Error::invalid("job_gone"))
 }
 
+#[derive(Deserialize)]
+struct HostAddresses {
+    host: String,
+    addresses: Vec<String>,
+}
+
+/// The app's saved list of found devices: their `.local` names map to their
+/// addresses from the start, before (or without) a new Bonjour search.
+#[tauri::command]
+fn remember_hosts(devices: Vec<HostAddresses>) {
+    for d in devices {
+        hosts::remember(&d.host, &d.addresses);
+    }
+}
+
 #[tauri::command]
 fn remote_job_finish(state: State<'_, AppState>, id: u64, outcome: service::Outcome) -> bool {
     state.service.finish(id, outcome)
@@ -880,6 +897,7 @@ pub fn run() {
             remote_job_take,
             remote_job_finish,
             cloud_submit,
+            remember_hosts,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
