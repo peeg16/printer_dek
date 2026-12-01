@@ -32,6 +32,24 @@ pub struct Features {
     pub ledm: bool,
     /// LEDM email service present (scan-to-email profiles).
     pub email_profiles: bool,
+    /// Accepts raw printing on port 9100 (JetDirect / ESC/POS): POS receipt
+    /// printers often have nothing else.
+    pub raw: bool,
+}
+
+/// Is raw port 9100 open? (Blocking connect on a worker thread.)
+async fn raw_port_open(host: &str) -> bool {
+    let target = crate::hosts::best(host);
+    tauri::async_runtime::spawn_blocking(move || {
+        use std::net::{TcpStream, ToSocketAddrs};
+        let host = target.trim_start_matches('[').trim_end_matches(']').trim_end_matches('.').to_string();
+        let Ok(addrs) = (host.as_str(), 9100u16).to_socket_addrs() else { return false };
+        let addrs: Vec<_> = addrs.collect();
+        let addr = addrs.iter().find(|a| a.is_ipv4()).or(addrs.first()).copied();
+        addr.is_some_and(|a| TcpStream::connect_timeout(&a, std::time::Duration::from_secs(3)).is_ok())
+    })
+    .await
+    .unwrap_or(false)
 }
 
 #[derive(Serialize, Debug)]
@@ -60,11 +78,12 @@ pub async fn probe(host: &str, hints: &Hints) -> Result<DeviceProfile> {
             Err(Error::Unsupported("escl"))
         }
     };
-    let (ipp_res, escl_res, ledm_res, ws_res) = tokio::join!(
+    let (ipp_res, escl_res, ledm_res, ws_res, raw) = tokio::join!(
         ipp::printer_info(&host_name, hints.ipp_resource.as_deref()),
         escl_check,
         p.get_text("/DevMgmt/DiscoveryTree.xml"),
         WsScanner::locate(&host_name),
+        raw_port_open(&host_name),
     );
     // A printer waking from sleep often misses the first IPP request while
     // its web server already answers: ask once more before giving up.
@@ -91,6 +110,7 @@ pub async fn probe(host: &str, hints: &Hints) -> Result<DeviceProfile> {
         wsscan: ws_res.is_ok(),
         ledm: ledm_tree.is_some(),
         email_profiles,
+        raw,
     };
     let scan_protocol = if features.escl {
         Some("escl".to_string())
@@ -101,7 +121,7 @@ pub async fn probe(host: &str, hints: &Hints) -> Result<DeviceProfile> {
     };
     let wsscan_url = ws_res.as_ref().ok().map(|w| w.url.clone());
     eprintln!("[probe] {host}: {features:?} scan={scan_protocol:?} ws={wsscan_url:?}");
-    if !features.ipp && !features.escl && !features.wsscan && !features.ledm {
+    if !features.ipp && !features.escl && !features.wsscan && !features.ledm && !features.raw {
         // Surface the most useful error (usually unreachable host).
         return Err(match (ipp_res, escl_res) {
             (Err(e @ Error::Http(_)), _) | (_, Err(e @ Error::Http(_))) => e,

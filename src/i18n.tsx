@@ -167,6 +167,8 @@ const en = {
 		newKey: 'New key',
 		copied: 'Copied.',
 		allowLan: 'Accept documents from other computers',
+		windowsFirewall:
+			"Other devices can't reach this computer? Windows Firewall may be blocking DragonPrinter: open Windows Security → Firewall & network protection → Allow an app through firewall → Change settings → tick DragonPrinter for Private networks (and set this network to Private in Settings → Network).",
 		allowLanHint:
 			'Off: only programs on this computer can print. On: any device on your network that has the key.',
 		jsonHint:

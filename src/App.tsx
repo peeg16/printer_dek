@@ -325,16 +325,19 @@ function Shell() {
   );
 
   const f = profile?.features;
+  // Only raw printing (port 9100): a POS receipt printer. No status to show,
+  // so it opens on Auto print.
+  const rawOnly = !!f?.raw && !f.ipp && !f.escl && !f.wsscan && !f.ledm;
   const tabs: { id: Tab; label: string; icon: string; show: boolean }[] = [
-    { id: "overview", label: t("tabs.overview"), icon: "dashboard", show: true },
+    { id: "overview", label: t("tabs.overview"), icon: "dashboard", show: !rawOnly },
     { id: "print", label: t("tabs.print"), icon: "print", show: !!f?.ipp },
     { id: "scan", label: t("tabs.scan"), icon: "document_scanner", show: !!profile?.scanProtocol },
     { id: "profiles", label: t("tabs.profiles"), icon: "contact_mail", show: !!f?.emailProfiles },
     { id: "scan-to-email", label: t("tabs.scanToEmail"), icon: "forward_to_inbox", show: !!f?.emailProfiles },
-    { id: "auto", label: t("tabs.auto"), icon: "bolt", show: !!f?.ipp },
+    { id: "auto", label: t("tabs.auto"), icon: "bolt", show: !!f?.ipp || rawOnly },
   ];
   const visible = tabs.filter((x) => x.show);
-  const activeTab = visible.some((x) => x.id === tab) ? tab : "overview";
+  const activeTab = visible.some((x) => x.id === tab) ? tab : (visible[0]?.id ?? "overview");
   const activities = useActivities();
 
   // Screens stay mounted once opened (just hidden), so work they started —
@@ -598,7 +601,7 @@ function Shell() {
                 <ScanToEmail key={device.host} host={device.host} />
               </div>
             )}
-            {shown("auto") && f?.ipp && (
+            {shown("auto") && (f?.ipp || rawOnly) && (
               <div className="tab-panel" hidden={activeTab !== "auto"}>
                 <AutoPrint
                   key={deviceKey(device)}
@@ -610,6 +613,7 @@ function Shell() {
                   virtualStatus={virtualStatus}
                   onVirtualStatus={setVirtualStatus}
                   found={found}
+                  rawOnly={rawOnly}
                 />
               </div>
             )}

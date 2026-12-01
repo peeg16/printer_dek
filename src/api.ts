@@ -68,6 +68,8 @@ export interface Features {
   wsscan: boolean;
   ledm: boolean;
   emailProfiles: boolean;
+  /** Takes raw printing on port 9100 (receipt printers often have nothing else). */
+  raw?: boolean;
 }
 
 export interface DeviceProfile {

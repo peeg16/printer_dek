@@ -57,9 +57,12 @@ export default function AutoPrint({
   virtualStatus,
   onVirtualStatus,
   found,
+  rawOnly = false,
 }: {
   device: Device;
   deviceName: string;
+  /** The open printer only takes raw printing (port 9100): a receipt printer. */
+  rawOnly?: boolean;
   /** The open printer speaks HP LEDM (toner darkness is adjustable). */
   ledm: boolean;
   status: ServiceStatus | null;
@@ -169,6 +172,7 @@ export default function AutoPrint({
           deviceName={deviceName}
           found={found}
           onError={setError}
+          rawOnly={rawOnly}
         />
       ))}
 
@@ -210,6 +214,8 @@ export default function AutoPrint({
           <section className="form-section">
             <h2 className="form-legend">{t("auto.addPrinter")}</h2>
             <p className="muted">{virtualStatus.advertised ? t("auto.advertised") : t("auto.notAdvertised")}</p>
+            {/* Windows silently blocks other devices if the first-run firewall prompt was dismissed. */}
+            {/Windows/.test(navigator.userAgent) && <p className="muted">{t("auto.windowsFirewall")}</p>}
             <ul className="url-list">
               {lanUrls.map((u) => (
                 <li key={u}>
@@ -361,6 +367,7 @@ function QueueCard({
   deviceName,
   found,
   onError,
+  rawOnly,
 }: {
   queue: QueueId;
   profile: PrinterProfile | null;
@@ -369,13 +376,19 @@ function QueueCard({
   deviceName: string;
   found: Discovered[];
   onError: (e: AppError | null) => void;
+  rawOnly: boolean;
 }) {
   const { t } = useI18n();
   const snack = useSnackbar();
   const [testing, setTesting] = useState(false);
   const [manualHost, setManualHost] = useState("");
   const [manualPort, setManualPort] = useState("9100");
-  const isThis = profile?.kind === "ipp" && deviceKey(profile.device) === deviceKey(device);
+  // A receipt printer (raw port 9100 only) is used as a thermal printer.
+  const isThis = rawOnly
+    ? profile?.kind === "thermal" && profile.host === device.host
+    : profile?.kind === "ipp" && deviceKey(profile.device) === deviceKey(device);
+  const useThis = () =>
+    onChange(rawOnly ? thermalProfile(device.host, 9100, deviceName) : ippProfile(device, deviceName, queue));
   const thermals = (found ?? []).filter((d) => d.rawOnly);
 
   async function test() {
@@ -415,7 +428,7 @@ function QueueCard({
         </p>
         <div className="row wrap">
           {!isThis && (
-            <Button variant="tonal" icon="print" onClick={() => onChange(ippProfile(device, deviceName, queue))}>
+            <Button variant="tonal" icon={rawOnly ? "receipt" : "print"} onClick={useThis}>
               {t("auto.useThis", { name: deviceName })}
             </Button>
           )}
