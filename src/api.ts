@@ -37,6 +37,8 @@ export interface Discovered {
   sources?: DiscoverySource[];
   /** Answers only on raw port 9100: most likely a thermal receipt printer (ESC/POS). */
   rawOnly?: boolean;
+  /** When a search last found it (ms since epoch; set by the app, not the backend). */
+  seenAt?: number;
 }
 
 export type DiscoverySource = "bonjour" | "network" | "installed" | "manual";

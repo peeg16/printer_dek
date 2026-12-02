@@ -41,6 +41,7 @@ function fold(d: Discovered, old: Discovered): Discovered {
 		scanner: d.scanner || old.scanner,
 		printer: d.printer || old.printer,
 		esclRoot: d.esclRoot ?? old.esclRoot,
+		seenAt: Math.max(d.seenAt ?? 0, old.seenAt ?? 0) || undefined,
 	};
 }
 
@@ -48,12 +49,17 @@ function fold(d: Discovered, old: Discovered): Discovered {
  * Merge a search's results into the kept list. Fresh finds win; older
  * entries for the same device are folded into them. Sorted by name.
  */
-export function mergeFound(prev: Discovered[], fresh: Discovered[]): Discovered[] {
+/**
+ * `seen`: when `fresh` was found (a search: now). `null` when tidying the
+ * saved list: each entry keeps its own time (entries saved before times were
+ * kept count from now, so they get the full grace period).
+ */
+export function mergeFound(prev: Discovered[], fresh: Discovered[], seen: number | null = Date.now()): Discovered[] {
 	let kept = [...prev];
 	// Also tidy entries the fresh list repeats among itself.
 	const incoming: Discovered[] = [];
 	for (const raw of fresh) {
-		let d = raw;
+		let d: Discovered = { ...raw, seenAt: seen ?? raw.seenAt ?? Date.now() };
 		const dup = incoming.findIndex((x) => sameDevice(x, d));
 		if (dup >= 0) {
 			d = combine(d, incoming[dup]);
@@ -67,4 +73,16 @@ export function mergeFound(prev: Discovered[], fresh: Discovered[]): Discovered[
 		kept.push(d);
 	}
 	return kept.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Devices no search has found for this long are dropped from the list. */
+export const STALE_AFTER_MS = 3 * 24 * 3600 * 1000;
+
+/**
+ * The list without devices that are gone: not found by any search for
+ * STALE_AFTER_MS (a printer shared from a laptop that left, a replaced
+ * printer). Devices typed in by hand always stay.
+ */
+export function dropStale(list: Discovered[], now = Date.now(), maxAge = STALE_AFTER_MS): Discovered[] {
+	return list.filter((d) => d.sources?.includes('manual') || (d.seenAt ?? 0) >= now - maxAge);
 }

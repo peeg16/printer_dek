@@ -22,7 +22,7 @@ import { retainKnownScanner } from "./deviceProfile";
 import DevicePicker from "./views/Devices";
 import logoMark from "./assets/logo-mark.png";
 import { isLocal, ReachMap } from "./reach";
-import { mergeFound } from "./foundList";
+import { dropStale, mergeFound } from "./foundList";
 import OverviewView from "./views/Overview";
 import EmailProfiles from "./views/EmailProfiles";
 import ScanToEmail from "./views/ScanToEmail";
@@ -102,7 +102,7 @@ function Shell() {
   const [found, setFound] = useState<Discovered[]>(() => {
     try {
       // Tidies duplicates saved by earlier versions.
-      return mergeFound([], JSON.parse(storageGet("found") ?? "[]") as Discovered[]);
+      return mergeFound([], JSON.parse(storageGet("found") ?? "[]") as Discovered[], null);
     } catch {
       return [];
     }
@@ -255,6 +255,13 @@ function Shell() {
       /* shown as "none found" */
     } finally {
       un();
+      // Devices no search has found for days are gone (e.g. a printer shared from a laptop that left).
+      setFound((prev) => {
+        const next = dropStale(prev);
+        if (next.length === prev.length) return prev;
+        storageSet("found", JSON.stringify(next));
+        return next;
+      });
       searchingRef.current = false;
       setSearching(false);
       setSearchDone(true);
@@ -390,19 +397,16 @@ function Shell() {
         setFound((prev) => (prev.some((d) => d.host === host) ? prev : [...prev, ...loadManual().filter((m) => m.host === host)]));
         connect({ host, hints: {} });
       }}
-      onForget={(host) => {
-        forgetManual(host);
+      onForget={(d) => {
+        // Remove it from the list (a search finds it again if it is really there).
+        if (d.sources?.includes("manual")) forgetManual(d.host);
         setFound((prev) => {
-          const next = prev.flatMap((d) => {
-            const match = d.host === host || d.addresses.includes(host);
-            if (!match || !d.sources?.includes("manual")) return [d];
-            const rest = d.sources.filter((x) => x !== "manual");
-            // Only known from being typed in: drop it; else just the label.
-            return rest.length ? [{ ...d, sources: rest }] : [];
-          });
+          const key = deviceKey(d);
+          const next = prev.filter((x) => deviceKey(x) !== key);
           storageSet("found", JSON.stringify(next));
           return next;
         });
+        if (lastUsed === deviceKey(d)) setLastUsed(null);
       }}
       lastUsed={lastUsed}
       ranges={loadRanges()}

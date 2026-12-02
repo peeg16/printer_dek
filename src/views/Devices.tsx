@@ -29,8 +29,8 @@ export default function DevicePicker({
   onSearch: () => void;
   onPick: (d: Discovered) => void;
   onManual: (host: string) => void;
-  /** Stop remembering a printer added by hand. */
-  onForget: (host: string) => void;
+  /** Remove a device from the list (and stop remembering it if it was typed in). */
+  onForget: (d: Discovered) => void;
   /** Extra address ranges every search covers. */
   ranges: string[];
   onRanges: (r: string[]) => void;
@@ -112,9 +112,8 @@ export default function DevicePicker({
                     </span>
                     {active && <Icon name="check" />}
                   </button>
-                  {d.sources?.includes("manual") && (
-                    <IconButton icon="delete" label={t("devices.forget", { name: d.name })} onClick={() => onForget(d.host)} />
-                  )}
+                  {/* Any entry can be removed (a printer that's gone, a laptop's shared printer). */}
+                  <IconButton icon="delete" label={t("devices.forget", { name: d.name })} onClick={() => onForget(d)} />
                 </li>
               );
             })}

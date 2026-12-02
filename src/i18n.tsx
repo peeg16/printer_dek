@@ -48,7 +48,7 @@ const en = {
 		reach_offline: 'Not responding',
 		reach_checking: 'Checking…',
 		reach_online: 'Online',
-		forget: 'Forget {name}',
+		forget: 'Remove {name} from the list',
 		moreNetworks: 'Also search these networks',
 		moreNetworksHint:
 			'One a line: 192.168.1.0/24, 10.0.5.20-10.0.5.60 or a single address. Private networks only, up to 1024 addresses each.',
