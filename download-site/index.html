@@ -239,7 +239,7 @@
 
   <!-- ======== versions -->
   <section aria-labelledby="versions-h">
-    <h2 id="versions-h">Versions</h2>
+    <h2 id="versions-h">Latest version</h2>
     <ul class="versions" id="versions"><li class="note">Loading…</li></ul>
   </section>
 
@@ -431,9 +431,8 @@
     }
     btn.removeAttribute("aria-disabled");
 
-    document.getElementById("versions").innerHTML = releases
-      .map((r, i) => `<li><b>Version ${esc(r.tag_name.replace(/^v/, ""))}</b><span class="when">${esc(date(r.published_at))}</span>${i === 0 ? '<span class="tag">LATEST</span>' : ""}</li>`)
-      .join("");
+    // Only the newest version is shown.
+    document.getElementById("versions").innerHTML = `<li><b>Version ${esc(version)}</b><span class="when">${esc(date(latest.published_at))}</span><span class="tag">LATEST</span></li>`;
   }
   load();
 </script>
