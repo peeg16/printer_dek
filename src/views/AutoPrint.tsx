@@ -18,6 +18,7 @@ import { A4, Darkness, Orientation, papersFrom, ScaleMode } from "../printing";
 import { Align } from "../raster";
 import PrintPreview from "./PrintPreview";
 import CloudCard from "./CloudCard";
+import ReceiptFinder from "./ReceiptFinder";
 import {
   AutoPrintSettings,
   dotsFor,
@@ -381,8 +382,6 @@ function QueueCard({
   const { t } = useI18n();
   const snack = useSnackbar();
   const [testing, setTesting] = useState(false);
-  const [manualHost, setManualHost] = useState("");
-  const [manualPort, setManualPort] = useState("9100");
   // A receipt printer (raw port 9100 only) is used as a thermal printer.
   const isThis = rawOnly
     ? profile?.kind === "thermal" && profile.host === device.host
@@ -442,23 +441,7 @@ function QueueCard({
               ))}
         </div>
         {queue === "receipts" && profile?.kind !== "thermal" && (
-          <div className="grid-2">
-            <Field label={t("auto.thermalHost")} hint={t("auto.thermalHostHint")}>
-              <input value={manualHost} placeholder="192.168.0.50" spellCheck={false} onChange={(e) => setManualHost(e.target.value.trim())} />
-            </Field>
-            <div className="row">
-              <Field label={t("auto.port")} dense>
-                <input inputMode="numeric" value={manualPort} onChange={(e) => setManualPort(e.target.value.replace(/\D/g, ""))} />
-              </Field>
-              <Button
-                variant="outlined"
-                disabled={!manualHost}
-                onClick={() => onChange(thermalProfile(manualHost, Number(manualPort) || 9100))}
-              >
-                {t("sidebar.use")}
-              </Button>
-            </div>
-          </div>
+          <ReceiptFinder onUse={(host, port) => onChange(thermalProfile(host, port))} />
         )}
       </section>
 

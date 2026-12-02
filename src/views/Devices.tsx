@@ -42,7 +42,13 @@ export default function DevicePicker({
   const host = draft.trim();
 
   const kind = (d: Discovered) =>
-    d.printer && d.scanner ? t("devices.kindBoth") : d.scanner ? t("devices.kindScanner") : t("devices.kindPrinter");
+    d.rawOnly
+      ? t("devices.kindReceipt")
+      : d.printer && d.scanner
+        ? t("devices.kindBoth")
+        : d.scanner
+          ? t("devices.kindScanner")
+          : t("devices.kindPrinter");
   const sourceLabel: Record<DiscoverySource, string> = {
     bonjour: t("devices.sourceBonjour"),
     network: t("devices.sourceNetwork"),
@@ -89,7 +95,7 @@ export default function DevicePicker({
                     onClick={() => onPick(d)}
                     aria-current={active || undefined}
                   >
-                    <Icon name={d.scanner && !d.printer ? "scanner" : "print"} className="lead" />
+                    <Icon name={d.rawOnly ? "receipt_long" : d.scanner && !d.printer ? "scanner" : "print"} className="lead" />
                     <span className="body">
                       <span className="headline">{d.name}</span>
                       <span className="supporting">

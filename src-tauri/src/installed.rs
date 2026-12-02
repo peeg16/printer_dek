@@ -97,7 +97,7 @@ pub fn dnssd_instance(uri: &str) -> Option<String> {
     Some(decoded[..end].to_string()).filter(|n| !n.is_empty())
 }
 
-fn percent_decode(s: &str) -> String {
+pub(crate) fn percent_decode(s: &str) -> String {
     let bytes = s.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;

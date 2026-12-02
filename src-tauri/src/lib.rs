@@ -591,8 +591,9 @@ async fn print_document(request: tauri::ipc::Request<'_>) -> Result<Option<i32>>
         return Err(Error::invalid("bad_request"));
     };
     let header = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).map(str::to_string);
-    let host = header("x-host").ok_or_else(|| Error::invalid("host_empty"))?;
-    let resource = header("x-resource").unwrap_or_else(|| "ipp/print".into());
+    // Sent percent-encoded (header values must be plain ASCII).
+    let host = header("x-host").map(|h| installed::percent_decode(&h)).ok_or_else(|| Error::invalid("host_empty"))?;
+    let resource = header("x-resource").map(|r| installed::percent_decode(&r)).unwrap_or_else(|| "ipp/print".into());
     let opts: ipp::JobOptions = header("x-options")
         .and_then(|o| serde_json::from_str(&o).ok())
         .unwrap_or_default();
@@ -615,8 +616,9 @@ async fn print_raster(request: tauri::ipc::Request<'_>) -> Result<Option<i32>> {
         return Err(Error::invalid("bad_request"));
     };
     let header = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).map(str::to_string);
-    let host = header("x-host").ok_or_else(|| Error::invalid("host_empty"))?;
-    let resource = header("x-resource").unwrap_or_else(|| "ipp/print".into());
+    // Sent percent-encoded (header values must be plain ASCII).
+    let host = header("x-host").map(|h| installed::percent_decode(&h)).ok_or_else(|| Error::invalid("host_empty"))?;
+    let resource = header("x-resource").map(|r| installed::percent_decode(&r)).unwrap_or_else(|| "ipp/print".into());
     let opts: ipp::JobOptions = header("x-options")
         .and_then(|o| serde_json::from_str(&o).ok())
         .unwrap_or_default();
@@ -792,6 +794,44 @@ fn remote_job_take(state: State<'_, AppState>, id: u64) -> Result<tauri::ipc::Re
         .ok_or_else(|| Error::invalid("job_gone"))
 }
 
+/// One line in DragonPrinter's log (errors the screens hit, with details),
+/// so a problem on someone's computer can be read afterwards:
+/// macOS ~/Library/Logs/<app id>/dragonprinter.log, Windows
+/// %LOCALAPPDATA%\<app id>\logs\dragonprinter.log.
+#[tauri::command]
+fn log_line(app: AppHandle, text: String) {
+    use std::io::Write;
+    use tauri::Manager;
+    let Ok(dir) = app.path().app_log_dir() else { return };
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join("dragonprinter.log");
+    // Keep it small: start over past 1 MB.
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() > 1_000_000) {
+        let _ = std::fs::remove_file(&path);
+    }
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let text: String = text.chars().take(4000).collect();
+    eprintln!("[log] {text}");
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+        let _ = writeln!(f, "{secs} v{} {}", env!("CARGO_PKG_VERSION"), text.replace('\n', " ⏎ "));
+    }
+}
+
+/// This computer's private IPv4 networks, e.g. [("192.168.0.180", 24)]:
+/// the screens compare a typed printer address against them.
+#[tauri::command]
+fn local_networks() -> Vec<(String, u32)> {
+    if_addrs::get_if_addrs()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|i| !i.is_loopback())
+        .filter_map(|i| match i.addr {
+            if_addrs::IfAddr::V4(v4) if v4.ip.is_private() => Some((v4.ip.to_string(), u32::from(v4.netmask).count_ones())),
+            _ => None,
+        })
+        .collect()
+}
+
 #[derive(Deserialize)]
 struct HostAddresses {
     host: String,
@@ -899,6 +939,8 @@ pub fn run() {
             remote_job_finish,
             cloud_submit,
             remember_hosts,
+            log_line,
+            local_networks,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

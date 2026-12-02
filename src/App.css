@@ -2842,3 +2842,13 @@ dialog.dialog[open] {
 }
 .cloud-state.ok { color: var(--primary); }
 .cloud-state.bad { color: var(--error); }
+
+/* ------------------------------------------------------------ receipt printer finder */
+.receipt-finder { display: grid; gap: 8px; }
+.finder-note { display: flex; gap: 8px; align-items: flex-start; margin: 0; font-size: 14px; line-height: 20px; }
+.finder-note.warn { color: var(--error); }
+.finder-note .msr { flex: none; }
+.link-like { all: unset; cursor: pointer; color: var(--primary); font-weight: 500; text-decoration: underline; }
+.link-like:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.finder-toggle { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; justify-self: start; }
+.finder-steps { margin: 0; padding-left: 22px; display: grid; gap: 6px; color: var(--on-surface-variant); font-size: 14px; }

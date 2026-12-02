@@ -1,6 +1,22 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { RasterJob } from "./printing";
 
+// ---------------------------------------------------------------- headers
+
+/**
+ * JSON for a request header, in plain ASCII. Header values may only hold
+ * Latin-1, and WebKit (macOS) rejects anything else with a bare "Type
+ * error" before the job is sent: a job named after a file like
+ * "Bill – May.pdf" or "बिल.pdf" never printed. Other characters become \uXXXX
+ * escapes, which are valid JSON, so the Rust side reads the same values.
+ */
+export function headerJson(value: unknown): string {
+  return JSON.stringify(value).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+}
+
+/** Free text for a request header (a printer or queue name), percent-encoded; the Rust side decodes it. */
+export const headerText = (value: string) => encodeURIComponent(value);
+
 // ---------------------------------------------------------------- errors
 
 /** Shape of every error coming from Rust (see src-tauri/src/error.rs). */
@@ -10,10 +26,58 @@ export interface AppError {
   params: Record<string, string>;
 }
 
+/**
+ * A short description of any error, never empty: some failures (inside the
+ * page engine, a rejected promise with no value) carry no message at all.
+ */
+export function describeError(e: unknown): string {
+  if (e === undefined) return "no details (undefined)";
+  if (e === null) return "no details (null)";
+  if (typeof e === "string") return e.trim() || "empty error";
+  if (e instanceof Error) return e.message.trim() || `${e.name || "Error"} with no message`;
+  if (typeof e === "object" && "message" in e && String((e as { message: unknown }).message).trim())
+    return String((e as { message: unknown }).message);
+  try {
+    const json = JSON.stringify(e);
+    if (json && json !== "{}") return json;
+  } catch {
+    /* circular */
+  }
+  return `${Object.prototype.toString.call(e)} ${String(e)}`;
+}
+
+/** Full details for the log: description, error type, code, where it came from. */
+function errorDetails(e: unknown): string {
+  const parts = [describeError(e)];
+  if (e instanceof Error) {
+    parts.push(`type=${e.name}`);
+    const at = (e.stack ?? "").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith(e.name)).slice(0, 4);
+    if (at.length) parts.push(`at ${at.join(" | ")}`);
+  }
+  if (e && typeof e === "object" && "code" in e) parts.push(`code=${String((e as { code: unknown }).code)}`);
+  return parts.join(" · ");
+}
+
+let lastLogged = "";
+let lastLoggedAt = 0;
+/** Record an error in DragonPrinter's log file (deduplicated, never throws). */
+export function logError(where: string, e: unknown) {
+  const line = `${where}: ${errorDetails(e)}`;
+  const now = Date.now();
+  if (line === lastLogged && now - lastLoggedAt < 3000) return;
+  lastLogged = line;
+  lastLoggedAt = now;
+  console.error(line, e);
+  if ("__TAURI_INTERNALS__" in window) invoke("log_line", { text: line }).catch(() => {});
+}
+
 export function toAppError(e: unknown): AppError {
-  if (e && typeof e === "object" && "code" in e) return e as AppError;
-  const message = typeof e === "string" ? e : e instanceof Error ? e.message : JSON.stringify(e);
-  return { code: "unknown", message, params: {} };
+  logError("error", e);
+  if (e && typeof e === "object" && "code" in e) {
+    const a = e as AppError;
+    return { ...a, message: a.message?.trim() ? a.message : describeError(e), params: a.params ?? {} };
+  }
+  return { code: "unknown", message: describeError(e), params: {} };
 }
 
 // --------------------------------------------------------------- devices
@@ -372,15 +436,15 @@ export const api = {
     invoke<JobStatus>("print_job_status", { host: d.host, resource, jobId }),
   print: (d: Device, resource: string, pdf: Uint8Array, options: JobOptions) =>
     invoke<number | null>("print_document", pdf, {
-      headers: { "x-host": d.host, "x-resource": resource, "x-options": JSON.stringify(options) },
+      headers: { "x-host": headerText(d.host), "x-resource": headerText(resource), "x-options": headerJson(options) },
     }),
   printRaster: (d: Device, resource: string, job: RasterJob, options: JobOptions) =>
     invoke<number | null>("print_raster", job.data, {
       headers: {
-        "x-host": d.host,
-        "x-resource": resource,
-        "x-options": JSON.stringify(options),
-        "x-pages": JSON.stringify(job.sizes),
+        "x-host": headerText(d.host),
+        "x-resource": headerText(resource),
+        "x-options": headerJson(options),
+        "x-pages": headerJson(job.sizes),
         "x-depth": job.depth,
         "x-dpi": String(job.dpi),
       },
@@ -393,9 +457,9 @@ export const api = {
   printEscpos: (job: ThermalJob, raster: RasterJob) =>
     invoke<void>("print_raw", raster.data, {
       headers: {
-        "x-link": JSON.stringify({ type: "network", host: job.host, port: job.port }),
+        "x-link": headerJson({ type: "network", host: job.host, port: job.port }),
         "x-lang": "escpos",
-        "x-pages": JSON.stringify(raster.sizes),
+        "x-pages": headerJson(raster.sizes),
         "x-dpi": String(raster.dpi),
         "x-copies": String(job.copies),
         "x-feed": String(job.feed),
@@ -414,6 +478,8 @@ export const api = {
   remoteJobTake: async (id: number) => new Uint8Array(await invoke<ArrayBuffer>("remote_job_take", { id })),
   remoteJobFinish: (id: number, outcome: RemoteOutcome) => invoke<boolean>("remote_job_finish", { id, outcome }),
   /** Found devices' `.local` names and addresses, so connections don't depend on name lookup (Windows). */
+  /** This computer's private IPv4 networks: [address, prefix length]. */
+  localNetworks: () => invoke<[string, number][]>("local_networks"),
   rememberHosts: (devices: { host: string; addresses: string[] }[]) => invoke<void>("remember_hosts", { devices }),
   /** A bill from the cloud relay, printed like a print-service job; resolves when it is done. */
   cloudSubmit: (job: {

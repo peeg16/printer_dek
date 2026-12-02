@@ -23,6 +23,25 @@ const WORKERS: usize = 128;
 pub const MAX_RANGE: usize = 1024;
 pub const MAX_TARGETS: usize = 4096;
 
+/// Factory addresses common POS receipt printers ship with (Epson TM, Star,
+/// Bixolon, Xprinter, Rongta, HPRT, Citizen…). Tried on every search.
+pub const FACTORY_DEFAULTS: [&str; 14] = [
+    "192.168.192.168",
+    "192.168.123.100",
+    "192.168.1.87",
+    "192.168.1.100",
+    "192.168.1.200",
+    "192.168.1.114",
+    "192.168.0.87",
+    "192.168.0.100",
+    "192.168.0.200",
+    "192.168.10.200",
+    "192.168.100.100",
+    "192.168.1.9",
+    "192.168.123.101",
+    "10.0.0.100",
+];
+
 /// An address with at least one printer port open.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hit {
@@ -222,6 +241,9 @@ pub fn targets(extra: &[String]) -> (Vec<Ipv4Addr>, Vec<String>) {
     // they are few and most likely printers.
     add(crate::installed::wsd_addresses());
     add(arp_neighbors());
+    // Receipt printers often keep their factory address in another range;
+    // found whenever the network routes to it (else the self-test guide helps).
+    add(FACTORY_DEFAULTS.iter().filter_map(|a| a.parse().ok()).collect());
     for r in extra.iter().filter(|r| !r.trim().is_empty()) {
         match parse_range(r) {
             Ok(ips) => add(ips),
