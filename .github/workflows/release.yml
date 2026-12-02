@@ -80,7 +80,14 @@ jobs:
       # npm ci when package-lock.json is committed (recommended), else npm install.
       - name: Install packages
         shell: bash
-        run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
+        # Up to 3 tries: a temporary download error shouldn't fail a release.
+        run: |
+          for i in 1 2 3; do
+            if [ -f package-lock.json ]; then npm ci && exit 0; else npm install && exit 0; fi
+            echo "::warning::package install failed (try $i), retrying"
+            sleep 20
+          done
+          exit 1
 
       # Build once here so a failure shows its error lines on the run's summary
       # page (readable without opening the log). The release step below reuses
