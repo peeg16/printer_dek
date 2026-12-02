@@ -170,4 +170,4 @@ links to the latest release.
 
 ## License
 
-[MIT](LICENSE) © 2026 DRAGONCODER. Based on an MIT-licensed project by Simone.
+[MIT](LICENSE) © 2026 DRAGONCODER.
