@@ -1,5 +1,6 @@
 mod bitpages;
 mod bitpdf;
+mod bridge;
 mod client;
 mod density;
 mod device;
