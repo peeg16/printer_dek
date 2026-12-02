@@ -766,6 +766,7 @@ const en = {
 			'The printer threw the job away without printing. Check it for paper or error messages.',
 		job_not_found: 'The printer no longer knows this job.',
 		unknown: 'Something went wrong.',
+		unknownDetail: 'Something went wrong: {detail}',
 	},
 };
 

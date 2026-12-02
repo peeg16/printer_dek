@@ -11,7 +11,11 @@ export function useErrorText() {
 			if (params.field) params.field = t(`fields.${params.field}`);
 			const key = `errors.${e.code}`;
 			const text = t(key, params);
-			return text === key ? t('errors.unknown') : text;
+			if (text !== key) return text;
+			// No friendly wording for this one: show what actually happened, so
+			// the person (and support) can tell what went wrong.
+			const detail = (e.message || '').trim();
+			return detail ? t('errors.unknownDetail', { detail }) : t('errors.unknown');
 		},
 		[t],
 	);
