@@ -2852,3 +2852,7 @@ dialog.dialog[open] {
 .link-like:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .finder-toggle { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; justify-self: start; }
 .finder-steps { margin: 0; padding-left: 22px; display: grid; gap: 6px; color: var(--on-surface-variant); font-size: 14px; }
+
+/* ------------------------------------------------------------ printers on this computer */
+.picker-local { margin-bottom: 12px; }
+.picker-local h2 { margin: 4px 0 6px; }

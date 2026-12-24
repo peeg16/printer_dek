@@ -86,6 +86,8 @@ fn serial_ports() -> Vec<Port> {
         .into_iter()
         // macOS lists each port twice (tty.* and cu.*); cu.* is the one to write to.
         .filter(|p| !p.port_name.starts_with("/dev/tty.") && !p.port_name.contains("debug-console"))
+        // macOS's own Bluetooth service port is not a printer.
+        .filter(|p| !p.port_name.contains("Bluetooth-Incoming-Port"))
         .map(|p| {
             let name = p.port_name.rsplit('/').next().unwrap_or(&p.port_name).trim_start_matches("cu.").to_string();
             let (kind, label) = match &p.port_type {

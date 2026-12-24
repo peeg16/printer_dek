@@ -7,7 +7,7 @@
 // Every job prints there, whatever queue it names. The "documents" id is only
 // kept so settings and logs saved by older versions still read.
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
-import { api, Device, PrintCaps, RemoteJob } from './api';
+import { api, Device, PrintCaps, RemoteJob, Link, Port } from './api';
 import {
 	A4,
 	compose,
@@ -54,6 +54,8 @@ export interface ThermalProfile {
 	host: string;
 	port: number;
 	name: string;
+	/** Connected to this computer (USB, serial, installed printer) instead of the network. */
+	link?: Link | null;
 	/** Paper roll width. */
 	paperMm: 58 | 80;
 	/** Printable dots across: 384 for 58 mm, 576 for 80 mm (some printers: 512). */
@@ -155,6 +157,20 @@ export function thermalProfile(host: string, port = 9100, name?: string): Therma
 		trim: true,
 		dither: false,
 		drawer: false,
+	};
+}
+
+/**
+ * A receipt printer connected to this computer. 58 mm models (most names say
+ * "58") get the narrow roll; everything else 80 mm (changeable in settings).
+ */
+export function localThermalProfile(port: Port): ThermalProfile {
+	const narrow = /58/.test(port.label);
+	return {
+		...thermalProfile(`${port.kind}:${port.label}`, 0, port.label),
+		link: port.link,
+		paperMm: narrow ? 58 : 80,
+		dots: narrow ? 384 : 576,
 	};
 }
 
@@ -380,6 +396,7 @@ export async function printWithProfile(
 			{
 				host: p.host,
 				port: p.port,
+				link: p.link ?? null,
 				copies,
 				feed: p.feed,
 				cut: p.cut,

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { deviceKey, Discovered, DiscoverySource } from "../api";
+import { deviceKey, Discovered, DiscoverySource, Port } from "../api";
 import { Button, Field, Icon, IconButton, LinearProgress } from "../components";
 import { parseRangeText, rangeProblem } from "../searchPrefs";
 import { formatMs, ReachMap, reachState, sortByReach } from "../reach";
@@ -19,7 +19,12 @@ export default function DevicePicker({
   ranges,
   onRanges,
   lastUsed = null,
+  local = [],
+  onPickLocal,
 }: {
+  /** Printers connected to this computer (USB, serial/Bluetooth, installed). */
+  local?: Port[];
+  onPickLocal?: (p: Port) => void;
   found: Discovered[];
   /** Whether each printer answers and how fast; sorts the list closest first. */
   reach?: ReachMap;
@@ -72,6 +77,8 @@ export default function DevicePicker({
         </Button>
       </div>
       {searching && <LinearProgress label={t("sidebar.searching")} />}
+
+      {onPickLocal && <LocalPrinters ports={local} onPick={onPickLocal} />}
 
       <div className="picker-list">
         {found.length > 0 ? (
@@ -198,6 +205,52 @@ export default function DevicePicker({
           {t("sidebar.use")}
         </Button>
       </form>
+    </div>
+  );
+}
+
+/** Installed printers whose name looks like a receipt printer. */
+const RECEIPT_NAME = /\b(pos|receipt|thermal|esc\/?pos|58|80|xp-|tm-|rp\d|hop-|tsp|ct-s|srp)/i;
+
+/**
+ * Printers connected to this computer: USB and serial/Bluetooth always;
+ * installed printers only when they look like receipt printers (receipt
+ * printing sends raw ESC/POS, which an office printer would print as junk),
+ * unless "show all" is chosen.
+ */
+function LocalPrinters({ ports, onPick }: { ports: Port[]; onPick: (p: Port) => void }) {
+  const { t } = useI18n();
+  const [all, setAll] = useState(false);
+  const shown = ports.filter((p) => p.kind !== "queue" || all || RECEIPT_NAME.test(p.label));
+  const hidden = ports.length - shown.length;
+  const kindLabel = (k: string) => t(`devices.local_${k}`);
+  return (
+    <div className="picker-local">
+      <h2 className="title-m">{t("devices.onThisComputer")}</h2>
+      {shown.length > 0 ? (
+        <ul className="list plain">
+          {shown.map((p) => (
+            <li key={`${p.kind}:${p.label}`}>
+              <button type="button" className="list-row" onClick={() => onPick(p)}>
+                <Icon name={p.kind === "queue" ? "print" : p.kind === "bluetooth" ? "bluetooth" : "usb"} className="lead" />
+                <span className="body">
+                  <span className="headline">{p.label}</span>
+                  <span className="supporting">{kindLabel(p.kind)}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="picker-note">
+          {t(/Windows/.test(navigator.userAgent) ? "devices.noLocalReceiptWindows" : "devices.noLocalReceipt")}
+        </p>
+      )}
+      {hidden > 0 && (
+        <Button variant="text" icon="visibility" onClick={() => setAll(true)}>
+          {t("devices.showAllLocal", { n: hidden })}
+        </Button>
+      )}
     </div>
   );
 }

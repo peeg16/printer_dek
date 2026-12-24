@@ -9,6 +9,7 @@ import {
   Discovered,
   reachAddress,
   RemoteJob,
+  Port,
   ServiceStatus,
   toAppError,
   VirtualStatus,
@@ -168,7 +169,16 @@ function Shell() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Printers connected to this computer (USB, serial/Bluetooth, installed).
+  const [ports, setPorts] = useState<Port[]>([]);
+  const [localPort, setLocalPort] = useState<Port | null>(null);
+  const refreshPorts = useCallback(() => {
+    api.listPorts().then(setPorts, () => setPorts([]));
+  }, []);
+  useEffect(refreshPorts, [refreshPorts]);
+
   const connect = useCallback((d: Device) => {
+    setLocalPort(null);
     setDevice(d);
     setLastUsed(deviceKey(d));
     setPickerOpen(false);
@@ -179,6 +189,20 @@ function Shell() {
   // device opens right away with what it supported last time.
   useEffect(() => {
     if (!device) return;
+    // A printer on this computer (USB…): nothing to probe on the network; it
+    // takes raw receipt printing, so it opens on Auto print.
+    if (device.host.startsWith("local:")) {
+      setProfile({
+        model: device.name ?? null,
+        features: { ipp: false, escl: false, wsscan: false, ledm: false, emailProfiles: false, raw: true },
+        scanProtocol: null,
+        wsscanUrl: null,
+      });
+      setProbeError(null);
+      setProbing(false);
+      setRefreshing(false);
+      return;
+    }
     let cancelled = false;
     const key = deviceKey(device);
     const cached = loadProfiles()[key] ?? null;
@@ -388,7 +412,15 @@ function Shell() {
       searching={searching}
       searchDone={searchDone}
       current={device ? deviceKey(device) : null}
-      onSearch={() => search()}
+      onSearch={() => {
+        search();
+        refreshPorts();
+      }}
+      local={ports}
+      onPickLocal={(p) => {
+        connect({ host: `local:${p.kind}:${p.label}`, name: p.label, hints: {} });
+        setLocalPort(p);
+      }}
       onPick={(d) =>
         connect({ host: d.host, name: d.name, hints: { esclRoot: d.esclRoot, ippResource: d.ippResource } })
       }
@@ -618,6 +650,7 @@ function Shell() {
                   onVirtualStatus={setVirtualStatus}
                   found={found}
                   rawOnly={rawOnly}
+                  localPort={localPort}
                 />
               </div>
             )}
@@ -633,7 +666,11 @@ function Shell() {
         found={found}
         reach={reach}
         searching={searching}
-        onSearch={() => search()}
+        onSearch={() => {
+          search();
+          refreshPorts();
+        }}
+        ports={ports}
       />
 
       <Dialog

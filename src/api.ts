@@ -342,9 +342,26 @@ export interface VirtualStatus {
   advertised: boolean;
 }
 
+/** Where receipt bytes go (see src-tauri/src/link.rs). */
+export type Link =
+  | { type: "network"; host: string; port: number }
+  | { type: "usb"; vendor: number; product: number; serial: string | null }
+  | { type: "serial"; path: string; baud: number }
+  | { type: "queue"; name: string };
+
+/** A printer connected to this computer that the app can print to. */
+export interface Port {
+  link: Link;
+  label: string;
+  /** "usb", "serial", "bluetooth" or "queue" (installed printer). */
+  kind: string;
+}
+
 export interface ThermalJob {
   host: string;
   port: number;
+  /** A printer on this computer (USB, serial, installed); else the network host/port. */
+  link?: Link | null;
   copies: number;
   feed: number;
   cut: boolean;
@@ -457,7 +474,7 @@ export const api = {
   printEscpos: (job: ThermalJob, raster: RasterJob) =>
     invoke<void>("print_raw", raster.data, {
       headers: {
-        "x-link": headerJson({ type: "network", host: job.host, port: job.port }),
+        "x-link": headerJson(job.link ?? { type: "network", host: job.host, port: job.port }),
         "x-lang": "escpos",
         "x-pages": headerJson(raster.sizes),
         "x-dpi": String(raster.dpi),
@@ -478,6 +495,8 @@ export const api = {
   remoteJobTake: async (id: number) => new Uint8Array(await invoke<ArrayBuffer>("remote_job_take", { id })),
   remoteJobFinish: (id: number, outcome: RemoteOutcome) => invoke<boolean>("remote_job_finish", { id, outcome }),
   /** Found devices' `.local` names and addresses, so connections don't depend on name lookup (Windows). */
+  /** USB, serial/Bluetooth and installed printers on this computer. */
+  listPorts: () => invoke<Port[]>("list_ports"),
   /** This computer's private IPv4 networks: [address, prefix length]. */
   localNetworks: () => invoke<[string, number][]>("local_networks"),
   rememberHosts: (devices: { host: string; addresses: string[] }[]) => invoke<void>("remember_hosts", { devices }),

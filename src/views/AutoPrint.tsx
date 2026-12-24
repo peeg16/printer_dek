@@ -6,6 +6,7 @@ import {
   Device,
   deviceKey,
   Discovered,
+  Port,
   ServiceStatus,
   toAppError,
   VirtualStatus,
@@ -26,6 +27,7 @@ import {
   ippProfile,
   JobLogEntry,
   loadAutoPrint,
+  localThermalProfile,
   loadJobLog,
   newApiKey,
   PrinterProfile,
@@ -59,7 +61,10 @@ export default function AutoPrint({
   onVirtualStatus,
   found,
   rawOnly = false,
+  localPort = null,
 }: {
+  /** The open printer is connected to this computer (USB…), not the network. */
+  localPort?: Port | null;
   device: Device;
   deviceName: string;
   /** The open printer only takes raw printing (port 9100): a receipt printer. */
@@ -174,6 +179,7 @@ export default function AutoPrint({
           found={found}
           onError={setError}
           rawOnly={rawOnly}
+          localPort={localPort}
         />
       ))}
 
@@ -369,7 +375,9 @@ function QueueCard({
   found,
   onError,
   rawOnly,
+  localPort,
 }: {
+  localPort: Port | null;
   queue: QueueId;
   profile: PrinterProfile | null;
   onChange: (p: PrinterProfile | null) => void;
@@ -383,11 +391,19 @@ function QueueCard({
   const snack = useSnackbar();
   const [testing, setTesting] = useState(false);
   // A receipt printer (raw port 9100 only) is used as a thermal printer.
-  const isThis = rawOnly
-    ? profile?.kind === "thermal" && profile.host === device.host
-    : profile?.kind === "ipp" && deviceKey(profile.device) === deviceKey(device);
+  const isThis = localPort
+    ? profile?.kind === "thermal" && JSON.stringify(profile.link) === JSON.stringify(localPort.link)
+    : rawOnly
+      ? profile?.kind === "thermal" && profile.host === device.host
+      : profile?.kind === "ipp" && deviceKey(profile.device) === deviceKey(device);
   const useThis = () =>
-    onChange(rawOnly ? thermalProfile(device.host, 9100, deviceName) : ippProfile(device, deviceName, queue));
+    onChange(
+      localPort
+        ? localThermalProfile(localPort)
+        : rawOnly
+          ? thermalProfile(device.host, 9100, deviceName)
+          : ippProfile(device, deviceName, queue),
+    );
   const thermals = (found ?? []).filter((d) => d.rawOnly);
 
   async function test() {

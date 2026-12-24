@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { deviceKey, Discovered } from "../api";
+import { deviceKey, Discovered, Port } from "../api";
 import { Button, Dialog, Icon, LinearProgress, Switch } from "../components";
 import { T, useI18n } from "../i18n";
 import { useSnackbar } from "../snackbar";
@@ -8,6 +8,7 @@ import {
   AutoPrintSettings,
   failRemoteJob,
   ippProfile,
+  localThermalProfile,
   loadAutoPrint,
   PrinterProfile,
   printRemoteJob,
@@ -28,13 +29,21 @@ interface Choice {
   found?: Discovered;
 }
 
-const profileKey = (p: PrinterProfile) => (p.kind === "thermal" ? `thermal:${p.host}:${p.port}` : `ipp:${deviceKey(p.device)}`);
+const profileKey = (p: PrinterProfile) =>
+  p.kind === "thermal"
+    ? p.link
+      ? `local:${JSON.stringify(p.link)}`
+      : `thermal:${p.host}:${p.port}`
+    : `ipp:${deviceKey(p.device)}`;
+
+/** Installed printers whose name looks like a receipt printer (same rule as the device list). */
+const RECEIPT_NAME = /\b(pos|receipt|thermal|esc\/?pos|58|80|xp-|tm-|rp\d|hop-|tsp|ct-s|srp)/i;
 
 /**
  * The printers a job can print on: the queue's default first, then the
  * other saved printers, then every printer found on the network.
  */
-export function printerChoices(s: AutoPrintSettings, queue: QueueId, found: Discovered[], t: T): Choice[] {
+export function printerChoices(s: AutoPrintSettings, queue: QueueId, found: Discovered[], t: T, ports: Port[] = []): Choice[] {
   const list: Choice[] = [];
   const byKey = new Map<string, Choice>();
   const add = (p: PrinterProfile, label: string, d?: Discovered) => {
@@ -59,6 +68,11 @@ export function printerChoices(s: AutoPrintSettings, queue: QueueId, found: Disc
     else if (d.printer)
       add(ippProfile({ host: d.host, name: d.name, hints: { esclRoot: d.esclRoot, ippResource: d.ippResource } }, d.name, queue), d.name, d);
   }
+  // Receipt printers connected to this computer (USB, serial/Bluetooth, installed receipt queues).
+  for (const p of ports) {
+    if (p.kind === "queue" && !RECEIPT_NAME.test(p.label)) continue;
+    add(localThermalProfile(p), `${p.label} · ${t(`devices.local_${p.kind}`)}`);
+  }
   return list;
 }
 
@@ -76,7 +90,10 @@ export default function PosJobsDialog({
   reach,
   searching,
   onSearch,
+  ports = [],
 }: {
+  /** Printers connected to this computer (USB…). */
+  ports?: Port[];
   open: boolean;
   onClose: () => void;
   waiting: WaitingJob[];
@@ -98,7 +115,7 @@ export default function PosJobsDialog({
 
   const w = waiting[0] ?? null;
   const queue: QueueId = w?.queue ?? "receipts";
-  const choices = useMemo(() => printerChoices(s, queue, found, t), [s, queue, found, t]);
+  const choices = useMemo(() => printerChoices(s, queue, found, t, ports), [s, queue, found, t, ports]);
   const def = s.queues[queue];
   const defaultKey = def ? profileKey(def) : null;
   // The suggestion: the default printer, else the first one listed.
@@ -160,7 +177,11 @@ export default function PosJobsDialog({
     );
   };
   const where = (c: Choice) =>
-    c.profile.kind === "thermal" ? `${c.profile.host}:${c.profile.port}` : c.found?.addresses[0] ?? c.profile.device.host;
+    c.profile.kind === "thermal"
+      ? c.profile.link
+        ? t(`devices.local_${c.profile.link.type === "queue" ? "queue" : c.profile.link.type}`)
+        : `${c.profile.host}:${c.profile.port}`
+      : c.found?.addresses[0] ?? c.profile.device.host;
 
   return (
     <Dialog
