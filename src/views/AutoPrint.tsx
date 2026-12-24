@@ -584,6 +584,11 @@ function IppSettings({ profile: p, onChange }: { profile: IppProfile; onChange: 
 }
 
 /** Settings for a thermal receipt printer, grouped like a POS printer driver. */
+/** Common receipt roll widths, in mm. */
+const ROLLS = [58, 76, 80, 104, 112];
+/** Text sizes offered for "actual size" receipts, in percent. */
+const ZOOMS = [70, 80, 90, 100, 110, 125, 150, 175, 200];
+
 function ThermalSettings({ profile: p, onChange }: { profile: ThermalProfile; onChange: (p: PrinterProfile) => void }) {
   const { t } = useI18n();
   const set = (patch: Partial<ThermalProfile>) => onChange({ ...p, ...patch });
@@ -593,15 +598,29 @@ function ThermalSettings({ profile: p, onChange }: { profile: ThermalProfile; on
       <section className="form-section">
         <h3 className="form-subtitle">{t("auto.groupPaper")}</h3>
         <div className="grid-2">
-          <SelectField<58 | 80>
+          <SelectField<number>
             label={t("auto.paperWidth")}
-            value={p.paperMm}
-            onChange={(v) => set({ paperMm: v, dots: dotsFor(v) })}
+            value={ROLLS.includes(p.paperMm) ? p.paperMm : 0}
+            onChange={(v) => (v ? set({ paperMm: v, dots: dotsFor(v) }) : set({ paperMm: 70, dots: dotsFor(70) }))}
             options={[
-              { value: 80, label: "80 mm" },
-              { value: 58, label: "58 mm" },
+              ...ROLLS.map((mm) => ({ value: mm, label: `${mm} mm` })),
+              { value: 0, label: t("auto.paperOther") },
             ]}
           />
+          {!ROLLS.includes(p.paperMm) && (
+            <Field label={t("auto.paperCustom")} hint={t("auto.paperCustomHint")}>
+              <input
+                type="number"
+                min={30}
+                max={130}
+                value={p.paperMm}
+                onChange={(e) => {
+                  const mm = num(e.target.value, 30, 130, 70);
+                  set({ paperMm: mm, dots: dotsFor(mm) });
+                }}
+              />
+            </Field>
+          )}
           <Field label={t("auto.dots")} hint={t("auto.dotsHint")}>
             <input
               inputMode="numeric"
@@ -609,8 +628,8 @@ function ThermalSettings({ profile: p, onChange }: { profile: ThermalProfile; on
               onChange={(e) => set({ dots: Math.max(128, Math.min(1024, Number(e.target.value.replace(/\D/g, "")) || dotsFor(p.paperMm))) })}
             />
           </Field>
-          <Field label={t("auto.thermalHost")}>
-            <input value={`${p.host}:${p.port}`} readOnly />
+          <Field label={t(p.link ? "auto.connection" : "auto.thermalHost")}>
+            <input value={p.link ? `${p.name} (${t(`devices.local_${p.link.type}`)})` : `${p.host}:${p.port}`} readOnly />
           </Field>
         </div>
       </section>
@@ -643,6 +662,31 @@ function ThermalSettings({ profile: p, onChange }: { profile: ThermalProfile; on
           <Field label={t("auto.topMm")}>
             <input type="number" min={0} max={30} value={p.topMm} onChange={(e) => set({ topMm: num(e.target.value, 0, 30, 0) })} />
           </Field>
+          {p.scale === "actual" && (
+            <SelectField<number>
+              label={t("auto.zoom")}
+              hint={t("auto.zoomHint")}
+              value={ZOOMS.includes(p.zoom ?? 100) ? (p.zoom ?? 100) : 100}
+              onChange={(v) => set({ zoom: v })}
+              options={ZOOMS.map((z) => ({ value: z, label: z === 100 ? t("auto.zoomNormal") : `${z} %` }))}
+            />
+          )}
+          <SelectField<ThermalProfile["lengthMode"]>
+            label={t("auto.length")}
+            hint={t("auto.lengthHint")}
+            value={p.lengthMode ?? "auto"}
+            onChange={(v) => set({ lengthMode: v })}
+            options={[
+              { value: "auto", label: t("auto.lengthAuto") },
+              { value: "fixed", label: t("auto.lengthFixed") },
+              { value: "max", label: t("auto.lengthMax") },
+            ]}
+          />
+          {(p.lengthMode ?? "auto") !== "auto" && (
+            <Field label={t("auto.lengthMm")}>
+              <input type="number" min={20} max={1000} value={p.lengthMm ?? 100} onChange={(e) => set({ lengthMm: num(e.target.value, 20, 1000, 100) })} />
+            </Field>
+          )}
         </div>
         <div className="switch-group">
           <Switch label={t("auto.trim")} hint={t("auto.trimHint")} checked={p.trim} onChange={(v) => set({ trim: v })} />

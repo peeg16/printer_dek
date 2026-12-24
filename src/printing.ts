@@ -705,6 +705,11 @@ export interface ReceiptLayout {
 	trim?: boolean;
 	/** Shades as dot patterns (logos, photos) instead of sharp black/white. */
 	dither?: boolean;
+	/** Text size in "actual" scale, percent (100 = as sent; bigger stops at the paper width). */
+	zoom?: number;
+	/** Length of each receipt: automatic, exactly `lengthMm` (tickets), or at most `lengthMm`. */
+	lengthMode?: 'auto' | 'fixed' | 'max';
+	lengthMm?: number;
 }
 
 /** Darkness for dithered pictures: higher = darker shades. */
@@ -729,7 +734,8 @@ export async function renderReceipt(pdf: Uint8Array, opts: ReceiptLayout): Promi
 		let img = await renderGray(page, THERMAL_DPI);
 		let box = inkBox(img, threshold);
 		if (!box) return;
-		const want = opts.scale === 'fit' ? usable : Math.min(usable, box.width);
+		const zoom = Math.max(30, Math.min(300, opts.zoom ?? 100)) / 100;
+		const want = opts.scale === 'fit' ? usable : Math.min(usable, Math.round(box.width * zoom));
 		if (Math.abs(box.width - want) > 2) {
 			// Draw it again at the size it prints, so text stays sharp.
 			img = await renderGray(page, (THERMAL_DPI * want) / box.width);
@@ -737,11 +743,14 @@ export async function renderReceipt(pdf: Uint8Array, opts: ReceiptLayout): Promi
 		}
 		if (!trim) box = { ...box, top: 0, height: img.height };
 		pieces.push(
-			placeOnRoll(img, box, opts.dots, {
-				align: opts.align ?? 'center',
-				margin,
-				pad: trim ? 8 : 0,
-			}),
+			toLength(
+				placeOnRoll(img, box, opts.dots, {
+					align: opts.align ?? 'center',
+					margin,
+					pad: trim ? 8 : 0,
+				}),
+				opts,
+			),
 		);
 	});
 	if (!pieces.length || pieces.every((p) => p.height === top))
@@ -755,6 +764,20 @@ export async function renderReceipt(pdf: Uint8Array, opts: ReceiptLayout): Promi
 		depth: 'bits',
 		dpi: THERMAL_DPI,
 	};
+}
+
+/** A page's receipt cut to its set length: exactly that long (padded or cut off), or at most that long. */
+function toLength(img: GrayImage, opts: ReceiptLayout): GrayImage {
+	const mode = opts.lengthMode ?? 'auto';
+	const len = mmToDots(opts.lengthMm ?? 0);
+	if (mode === 'auto' || len <= 0) return img;
+	if (img.height > len) return { width: img.width, height: len, lum: img.lum.slice(0, img.width * len) };
+	if (mode === 'fixed' && img.height < len) {
+		const lum = new Uint8Array(img.width * len).fill(255);
+		lum.set(img.lum);
+		return { width: img.width, height: len, lum };
+	}
+	return img;
 }
 
 /** Width in millimetres of the first page (to tell receipts from A4 documents). */

@@ -30,7 +30,7 @@ export default function PrintPreview({ profile }: { profile: PrinterProfile }) {
   // Every setting that changes the printed result (not copies, cut, drawer…).
   const key =
     profile.kind === "thermal"
-      ? JSON.stringify([profile.dots, profile.paperMm, profile.darkness, profile.scale, profile.align, profile.marginMm, profile.topMm, profile.trim, profile.dither])
+      ? JSON.stringify([profile.dots, profile.paperMm, profile.darkness, profile.scale, profile.align, profile.marginMm, profile.topMm, profile.trim, profile.dither, profile.zoom, profile.lengthMode, profile.lengthMm])
       : JSON.stringify([deviceKey(profile.device), profile.media, profile.orientation, profile.scale, profile.position, profile.clear, profile.darkness]);
   const sourceKey = source.kind === "sample" ? "sample" : `${source.name}:${source.bytes.length}`;
 

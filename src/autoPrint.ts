@@ -57,7 +57,8 @@ export interface ThermalProfile {
 	/** Connected to this computer (USB, serial, installed printer) instead of the network. */
 	link?: Link | null;
 	/** Paper roll width. */
-	paperMm: 58 | 80;
+	/** Paper roll width in mm (58, 76, 80, 104, 112 or any other). */
+	paperMm: number;
 	/** Printable dots across: 384 for 58 mm, 576 for 80 mm (some printers: 512). */
 	dots: number;
 	copies: number;
@@ -80,6 +81,11 @@ export interface ThermalProfile {
 	dither: boolean;
 	/** Open the cash drawer with each receipt. */
 	drawer: boolean;
+	/** Text size in percent when the size is "actual" (100 = as the POS sends it). */
+	zoom: number;
+	/** Receipt length: automatic, fixed (tickets) or a maximum. */
+	lengthMode: 'auto' | 'fixed' | 'max';
+	lengthMm: number;
 }
 
 export type PrinterProfile = IppProfile | ThermalProfile;
@@ -116,7 +122,12 @@ export const DEFAULT_CLOUD_SERVER = 'https://printerdek-c545.vercel.app';
 export const DEFAULT_PORT = 5051;
 export const DEFAULT_VIRTUAL_PORT = 8631;
 
-export const dotsFor = (mm: 58 | 80) => (mm === 58 ? 384 : 576);
+/** Printable dots across for a roll width (203 dpi printers): the usual values, else width less 8 mm. */
+export function dotsFor(mm: number): number {
+	const known: Record<number, number> = { 58: 384, 76: 512, 80: 576, 104: 832, 112: 832 };
+	if (known[mm]) return known[mm];
+	return Math.max(128, Math.min(1024, Math.floor(((mm - 8) * 8) / 8) * 8));
+}
 
 export function ippProfile(device: Device, name: string, queue: QueueId): IppProfile {
 	return {
@@ -157,6 +168,9 @@ export function thermalProfile(host: string, port = 9100, name?: string): Therma
 		trim: true,
 		dither: false,
 		drawer: false,
+		zoom: 100,
+		lengthMode: 'auto',
+		lengthMm: 100,
 	};
 }
 
@@ -189,6 +203,9 @@ export const receiptLayout = (p: ThermalProfile) => ({
 	topMm: p.topMm,
 	trim: p.trim,
 	dither: p.dither,
+	zoom: p.zoom,
+	lengthMode: p.lengthMode,
+	lengthMm: p.lengthMm,
 });
 
 export function newApiKey(): string {
