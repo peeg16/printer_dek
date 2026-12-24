@@ -351,13 +351,26 @@
   }
 
   function noRelease() {
-    document.getElementById("version-line").innerHTML = `<span class="badge">Coming soon</span><span>The first version is being prepared.</span>`;
-    document.getElementById("main-label").textContent = "Download coming soon";
-    for (const ul of document.querySelectorAll("[data-files]")) ul.innerHTML = `<li class="note">Coming soon.</li>`;
+    document.getElementById("version-line").innerHTML = `<span class="badge">Not loaded</span><span>Couldn't load the downloads just now. Please refresh in a minute.</span>`;
+    document.getElementById("main-label").textContent = "Refresh to try again";
+    for (const ul of document.querySelectorAll("[data-files]")) ul.innerHTML = `<li class="note">Not loaded. Refresh the page.</li>`;
     document.getElementById("versions").innerHTML = `<li class="note">No versions yet.</li>`;
   }
 
   async function fetchReleases() {
+    // This site's cached copy first (no GitHub per-visitor limit), GitHub directly as a backup.
+    try {
+      const r = await fetch("/api/latest", { cache: "no-store" });
+      if (r.ok) {
+        const d = await r.json();
+        if (d.ok && d.tag) {
+          base = d.path;
+          return [{ tag_name: d.tag, published_at: d.published_at, assets: d.assets || [] }];
+        }
+      }
+    } catch {
+      /* fall back to GitHub */
+    }
     for (const src of SOURCES) {
       try {
         const r = await fetch(`https://api.github.com/repos/${src.repo}/releases?per_page=10`, { headers: { Accept: "application/vnd.github+json" } });
