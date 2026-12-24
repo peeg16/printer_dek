@@ -238,18 +238,180 @@ mod usb {
 
 #[cfg(windows)]
 mod usb {
-    use super::Port;
+    //! USB printers on Windows without installing a driver: for every USB
+    //! printer Windows loads its built-in "USB Printing Support" (usbprint.sys)
+    //! by itself, which exposes a device interface a program can open and
+    //! write ESC/POS to directly. No admin rights, no printer queue needed.
+    use super::{Link, Port};
     use crate::error::{Error, Result};
+    use std::ptr::{null, null_mut};
+    use windows_sys::Win32::Devices::DeviceAndDriverInstallation::{
+        DIGCF_DEVICEINTERFACE, DIGCF_PRESENT, SP_DEVICE_INTERFACE_DATA, SP_DEVICE_INTERFACE_DETAIL_DATA_W,
+        SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInterfaces, SetupDiGetClassDevsW,
+        SetupDiGetDeviceInterfaceDetailW,
+    };
+    use windows_sys::Win32::Foundation::{CloseHandle, GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Storage::FileSystem::{
+        CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING, WriteFile,
+    };
+    use windows_sys::Win32::System::IO::DeviceIoControl;
+    use windows_sys::core::GUID;
 
-    /// Windows gives every USB printer to the print spooler (as a queue,
-    /// with a generic driver when none is installed): those are listed and
-    /// printed to as queues instead.
-    pub fn list() -> Vec<Port> {
-        vec![]
+    /// GUID_DEVINTERFACE_USBPRINT: USB printers driven by usbprint.sys.
+    const USBPRINT: GUID = GUID::from_u128(0x28d78fad_5a12_11d1_ae5b_0000f803a8c2);
+    /// IOCTL_USBPRINT_GET_1284_ID: the printer's IEEE 1284 device ID ("MFG:…;MDL:…;").
+    const GET_1284_ID: u32 = 0x0022_0034;
+
+    struct Found {
+        path: String,
+        vendor: u16,
+        product: u16,
+        /// Instance part of the path (tells two identical printers apart).
+        instance: String,
     }
 
-    pub fn send(_: u16, _: u16, _: Option<&str>, _: &[u8]) -> Result<()> {
-        Err(Error::invalid("usb_use_queue"))
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    /// `\\?\usb#vid_0416&pid_5011#serial#{guid}` → (0x0416, 0x5011, "serial").
+    fn parse_path(path: &str) -> Option<(u16, u16, String)> {
+        let lower = path.to_ascii_lowercase();
+        let hex = |key: &str| {
+            let i = lower.find(key)? + key.len();
+            u16::from_str_radix(lower.get(i..i + 4)?, 16).ok()
+        };
+        let instance = lower.split('#').nth(2).unwrap_or("").to_string();
+        Some((hex("vid_")?, hex("pid_")?, instance))
+    }
+
+    fn enumerate() -> Vec<Found> {
+        let mut out = vec![];
+        unsafe {
+            let set = SetupDiGetClassDevsW(&USBPRINT, null(), null_mut(), DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
+            if set == -1 {
+                return out;
+            }
+            for index in 0.. {
+                let mut iface: SP_DEVICE_INTERFACE_DATA = std::mem::zeroed();
+                iface.cbSize = size_of::<SP_DEVICE_INTERFACE_DATA>() as u32;
+                if SetupDiEnumDeviceInterfaces(set, null(), &USBPRINT, index, &mut iface) == 0 {
+                    break;
+                }
+                let mut needed = 0u32;
+                SetupDiGetDeviceInterfaceDetailW(set, &iface, null_mut(), 0, &mut needed, null_mut());
+                if needed == 0 {
+                    continue;
+                }
+                // u32 buffer: the detail struct needs 4-byte alignment.
+                let mut buf = vec![0u32; (needed as usize).div_ceil(4)];
+                let detail = buf.as_mut_ptr().cast::<SP_DEVICE_INTERFACE_DETAIL_DATA_W>();
+                (*detail).cbSize = size_of::<SP_DEVICE_INTERFACE_DETAIL_DATA_W>() as u32;
+                if SetupDiGetDeviceInterfaceDetailW(set, &iface, detail, needed, null_mut(), null_mut()) == 0 {
+                    continue;
+                }
+                let start = std::ptr::addr_of!((*detail).DevicePath).cast::<u16>();
+                let mut n = 0;
+                while *start.add(n) != 0 {
+                    n += 1;
+                }
+                let path = String::from_utf16_lossy(std::slice::from_raw_parts(start, n));
+                if let Some((vendor, product, instance)) = parse_path(&path) {
+                    out.push(Found { path, vendor, product, instance });
+                }
+            }
+            SetupDiDestroyDeviceInfoList(set);
+        }
+        out
+    }
+
+    fn open(path: &str) -> Option<HANDLE> {
+        let w = wide(path);
+        let h = unsafe {
+            CreateFileW(
+                w.as_ptr(),
+                GENERIC_READ | GENERIC_WRITE,
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                null(),
+                OPEN_EXISTING,
+                FILE_ATTRIBUTE_NORMAL,
+                null_mut(),
+            )
+        };
+        (h != INVALID_HANDLE_VALUE && !h.is_null()).then_some(h)
+    }
+
+    /// The printer's model from its IEEE 1284 ID (`MDL:` / `MODEL:`), if it reports one.
+    fn model(path: &str) -> Option<String> {
+        let h = open(path)?;
+        let mut buf = [0u8; 1024];
+        let mut got = 0u32;
+        let ok = unsafe {
+            DeviceIoControl(h, GET_1284_ID, null(), 0, buf.as_mut_ptr().cast(), buf.len() as u32, &mut got, null_mut())
+        };
+        unsafe { CloseHandle(h) };
+        if ok == 0 || got < 3 {
+            return None;
+        }
+        // Two length bytes, then "KEY:value;" pairs.
+        let id = String::from_utf8_lossy(&buf[2..got as usize]).to_string();
+        let field = |keys: &[&str]| {
+            id.split(';').find_map(|kv| {
+                let (k, v) = kv.split_once(':')?;
+                keys.iter().any(|x| k.trim().eq_ignore_ascii_case(x)).then(|| v.trim().to_string())
+            })
+        };
+        let mdl = field(&["MDL", "MODEL"])?;
+        Some(match field(&["MFG", "MANUFACTURER"]) {
+            Some(mfg) if !mdl.to_ascii_lowercase().contains(&mfg.to_ascii_lowercase()) => format!("{mfg} {mdl}"),
+            _ => mdl,
+        })
+    }
+
+    pub fn list() -> Vec<Port> {
+        enumerate()
+            .into_iter()
+            .map(|f| {
+                let name = model(&f.path).unwrap_or_else(|| format!("USB printer {:04x}:{:04x}", f.vendor, f.product));
+                Port {
+                    link: Link::Usb { vendor: f.vendor, product: f.product, serial: Some(f.instance) },
+                    label: name,
+                    kind: "usb",
+                }
+            })
+            .collect()
+    }
+
+    pub fn send(vendor: u16, product: u16, serial: Option<&str>, data: &[u8]) -> Result<()> {
+        let all = enumerate();
+        let matching: Vec<&Found> = all.iter().filter(|f| f.vendor == vendor && f.product == product).collect();
+        let found = serial
+            .and_then(|s| matching.iter().find(|f| f.instance == s.to_ascii_lowercase()))
+            .or(matching.first())
+            .ok_or_else(|| Error::invalid("usb_not_found"))?;
+        let h = open(&found.path).ok_or_else(|| Error::invalid("usb_busy"))?;
+        let mut result = Ok(());
+        for chunk in data.chunks(16 * 1024) {
+            let mut written = 0u32;
+            let ok = unsafe { WriteFile(h, chunk.as_ptr(), chunk.len() as u32, &mut written, null_mut()) };
+            if ok == 0 || written as usize != chunk.len() {
+                result = Err(Error::Protocol(format!("USB write: {}", std::io::Error::last_os_error())));
+                break;
+            }
+        }
+        unsafe { CloseHandle(h) };
+        // Let the printer take the tail of the job before the next one.
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        result
+    }
+
+    #[cfg(test)]
+    mod tests {
+        #[test]
+        fn device_paths_give_vendor_product_and_instance() {
+            let p = r"\\?\usb#vid_0416&pid_5011#5&2a7f3b1&0&3#{28d78fad-5a12-11d1-ae5b-0000f803a8c2}";
+            assert_eq!(super::parse_path(p), Some((0x0416, 0x5011, "5&2a7f3b1&0&3".into())));
+        }
     }
 }
 

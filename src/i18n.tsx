@@ -44,7 +44,7 @@ const en = {
 		noLocalReceipt: 'No receipt printer connected by cable. Plug in its USB cable and press Search again.',
 		showAllLocal: 'Show all printers on this computer ({n})',
 		noLocalReceiptWindows:
-			"No receipt printer connected by cable. Plug in its USB cable. On Windows it must also be installed: run the driver that came with it (often named POS-58 or POS-80), or in Settings → Printers & scanners add it with the 'Generic / Text Only' driver on its USB port, then press Search again.",
+			"No receipt printer connected by cable. Plug in its USB cable, wait a few seconds for Windows to set it up, then press Search again. Only if it still doesn't appear: install the driver that came with it (often named POS-58 or POS-80).",
 		kindScanner: 'Scanner',
 		sourceBonjour: 'Bonjour',
 		sourceNetwork: 'Network scan',
