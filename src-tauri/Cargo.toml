@@ -25,6 +25,9 @@ tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri-plugin-dialog = "2"
+# dragonprinter:// links (a POS opens DragonPrinter), one running copy, start with the computer.
+tauri-plugin-deep-link = "2"
+tauri-plugin-autostart = "2"
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 roxmltree = "0.21"
 thiserror = "2"
@@ -38,6 +41,10 @@ tokio = { version = "1", features = ["time", "macros"] }
 flate2 = "1"
 # Serial ports: RS-232 POS printers and paired Bluetooth printers (SPP).
 serialport = { version = "4.10", default-features = false }
+
+# A second launch (e.g. a dragonprinter:// link) goes to the running copy.
+[target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
+tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 
 # USB printers straight over the cable (no driver). Windows uses the
 # print spooler instead, which owns USB printers there.

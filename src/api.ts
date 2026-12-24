@@ -495,6 +495,9 @@ export const api = {
   remoteJobTake: async (id: number) => new Uint8Array(await invoke<ArrayBuffer>("remote_job_take", { id })),
   remoteJobFinish: (id: number, outcome: RemoteOutcome) => invoke<boolean>("remote_job_finish", { id, outcome }),
   /** Found devices' `.local` names and addresses, so connections don't depend on name lookup (Windows). */
+  /** DragonPrinter starts with the computer (minimized). */
+  autostartGet: () => invoke<boolean>("autostart_get"),
+  autostartSet: (enabled: boolean) => invoke<boolean>("autostart_set", { enabled }),
   /** USB, serial/Bluetooth and installed printers on this computer. */
   listPorts: () => invoke<Port[]>("list_ports"),
   /** This computer's private IPv4 networks: [address, prefix length]. */

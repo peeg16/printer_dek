@@ -832,6 +832,22 @@ fn local_networks() -> Vec<(String, u32)> {
         .collect()
 }
 
+/// Does DragonPrinter start with the computer (minimized)?
+#[tauri::command]
+fn autostart_get(app: AppHandle) -> bool {
+    use tauri_plugin_autostart::ManagerExt;
+    app.autolaunch().is_enabled().unwrap_or(false)
+}
+
+#[tauri::command]
+fn autostart_set(app: AppHandle, enabled: bool) -> Result<bool> {
+    use tauri_plugin_autostart::ManagerExt;
+    let launcher = app.autolaunch();
+    let done = if enabled { launcher.enable() } else { launcher.disable() };
+    done.map_err(|e| Error::Protocol(format!("start with the computer: {e}")))?;
+    Ok(launcher.is_enabled().unwrap_or(enabled))
+}
+
 #[derive(Deserialize)]
 struct HostAddresses {
     host: String,
@@ -888,9 +904,36 @@ async fn print_job_status(host: String, resource: String, job_id: i32) -> Result
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // First plugin: a second launch (a POS opening a dragonprinter:// link while
+    // DragonPrinter already runs) goes to this copy and leaves the POS in front.
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|_app, _argv, _cwd| {}));
+    builder
+        .plugin(tauri_plugin_deep_link::init())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec!["--minimized"]),
+        ))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            use tauri::Manager;
+            use tauri_plugin_deep_link::DeepLinkExt;
+            // Installers register dragonprinter:// too; this also covers copies
+            // run without installing (Windows, Linux).
+            #[cfg(any(windows, target_os = "linux"))]
+            let _ = app.deep_link().register_all();
+            // Opened by a POS link or at login: run out of the way, minimized.
+            let by_link = app.deep_link().get_current().ok().flatten().is_some();
+            let at_login = std::env::args().any(|a| a == "--minimized");
+            if by_link || at_login {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.minimize();
+                }
+            }
+            Ok(())
+        })
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
             discover_printers,
@@ -941,6 +984,8 @@ pub fn run() {
             remember_hosts,
             log_line,
             local_networks,
+            autostart_get,
+            autostart_set,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

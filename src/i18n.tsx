@@ -189,6 +189,9 @@ const en = {
 		newKey: 'New key',
 		copied: 'Copied.',
 		allowLan: 'Accept documents from other computers',
+		autostart: 'Start DragonPrinter with the computer',
+		autostartOn: 'On. DragonPrinter starts minimized when the computer starts, so the POS can always print.',
+		autostartOff: 'Off. Open DragonPrinter yourself, or let the POS open it when it prints.',
 		windowsFirewall:
 			"Other devices can't reach this computer? Windows Firewall may be blocking DragonPrinter: open Windows Security → Firewall & network protection → Allow an app through firewall → Change settings → tick DragonPrinter for Private networks (and set this network to Private in Settings → Network).",
 		allowLanHint:

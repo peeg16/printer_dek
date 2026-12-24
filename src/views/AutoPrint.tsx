@@ -83,6 +83,17 @@ export default function AutoPrint({
   const [s, setS] = useState<AutoPrintSettings>(loadAutoPrint);
   const [error, setError] = useState<AppError | null>(null);
   const [busy, setBusy] = useState<null | "service" | "virtual" | "density">(null);
+  // Start with the computer, so a POS can always reach DragonPrinter.
+  const [autostart, setAutostart] = useState<boolean | null>(null);
+  useEffect(() => {
+    api.autostartGet().then(setAutostart, () => setAutostart(null));
+  }, []);
+  const changeAutostart = (on: boolean) =>
+    api.autostartSet(on).then(setAutostart, (e) => setError(toAppError(e)));
+  /** A POS connection was turned on: start with the computer from now on too. */
+  const startWithComputer = () => {
+    if (autostart === false) void changeAutostart(true);
+  };
   const [log, setLog] = useState<JobLogEntry[]>(loadJobLog);
   const [showKey, setShowKey] = useState(false);
   const [portText, setPortText] = useState(String(s.port));
@@ -113,6 +124,7 @@ export default function AutoPrint({
   );
 
   async function applyService(next: AutoPrintSettings) {
+    if (next.enabled) startWithComputer();
     setBusy("service");
     setError(null);
     try {
@@ -131,6 +143,7 @@ export default function AutoPrint({
   };
 
   async function toggleVirtual(on: boolean) {
+    if (on) startWithComputer();
     update({ virtualEnabled: on });
     setBusy("virtual");
     setError(null);
@@ -200,6 +213,23 @@ export default function AutoPrint({
 
       {/* ---- a POS on another network: through the cloud relay */}
       <CloudCard />
+
+      {/* ---- always running: a POS (or its dragonprinter:// link) finds it */}
+      {autostart !== null && (
+        <label className={autostart ? "toggle-card" : "toggle-card off"}>
+          <span className="switch-text">
+            <span className="title-m">{t("auto.autostart")}</span>
+            <small>{autostart ? t("auto.autostartOn") : t("auto.autostartOff")}</small>
+          </span>
+          <input
+            type="checkbox"
+            role="switch"
+            className="switch"
+            checked={autostart}
+            onChange={(e) => void changeAutostart(e.target.checked)}
+          />
+        </label>
+      )}
 
       {/* ---- way in 1: virtual printers (web POS, any app that prints) */}
       <label className={virtualStatus?.running ? "toggle-card" : "toggle-card off"}>

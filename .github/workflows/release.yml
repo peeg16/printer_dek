@@ -33,7 +33,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: macos-latest
+          # Intel Mac machines: GitHub's Apple-silicon ones (macos-latest) are
+          # often short ("not acquired by Runner"); the universal build made
+          # here runs on both Apple silicon and Intel Macs.
+          - platform: macos-15-intel
             args: --target universal-apple-darwin
             rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
           - platform: windows-latest
