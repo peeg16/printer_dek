@@ -33,7 +33,7 @@ import AutoPrint from "./views/AutoPrint";
 import PosJobsDialog from "./views/PosJobs";
 import { startCloud } from "./cloud";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { loadAutoPrint, receiveRemoteJob, serviceConfig, WaitingJob } from "./autoPrint";
+import { loadAutoPrint, receiveRemoteJob, serviceConfig, WaitingJob, failRemoteJob, patchAutoPrint } from "./autoPrint";
 import { forgetManual, loadManual, loadRanges, rememberManual, saveRanges, scanExtras } from "./searchPrefs";
 import type { SourceDoc } from "./printing";
 // Printing pulls in pdf.js and pdf-lib: load it with the tab.
@@ -120,6 +120,19 @@ function Shell() {
   const [virtualStatus, setVirtualStatus] = useState<VirtualStatus | null>(null);
   // Jobs print one at a time, in the order they arrive.
   const remoteQueue = useRef<Promise<unknown>>(Promise.resolve());
+  // "May this web site print here?": shown once per site.
+  const [siteAsk, setSiteAsk] = useState<{ site: string; answer: (ok: boolean) => void } | null>(null);
+  const askSite = (site: string) =>
+    new Promise<boolean>((resolve) => {
+      setSiteAsk({ site, answer: resolve });
+      const win = getCurrentWindow();
+      win.unminimize().catch(() => {});
+      win.setFocus().catch(() => {});
+    });
+  const answerSite = (ok: boolean) => {
+    siteAsk?.answer(ok);
+    setSiteAsk(null);
+  };
   // POS jobs waiting for Print / Cancel ("Ask before printing").
   const [waiting, setWaiting] = useState<WaitingJob[]>([]);
   const [posOpen, setPosOpen] = useState(false);
@@ -141,9 +154,25 @@ function Shell() {
       });
     // Bills from a POS on another network (cloud relay) come in as remote jobs too.
     const stopCloud = startCloud();
+    // Start with the computer, once by default: a POS can always reach DragonPrinter.
+    if (storageGet("autostartDefaulted") !== "1") {
+      api.autostartSet(true).catch(() => {});
+      storageSet("autostartDefaulted", "1");
+    }
     const un = listen<RemoteJob>("remote-job", (e) => {
       const job = e.payload;
       remoteQueue.current = remoteQueue.current.then(async () => {
+        // A web POS on this computer printing without the API key: ask once
+        // whether that site may print, then remember.
+        if (job.site && !loadAutoPrint().allowedSites.includes(job.site)) {
+          if (!(await askSite(job.site))) {
+            await failRemoteJob(job, t("site.refusedMessage"));
+            snack(t("site.refused", { site: job.site }), { kind: "warning" });
+            return;
+          }
+          patchAutoPrint({ allowedSites: [...loadAutoPrint().allowedSites, job.site] });
+          snack(t("site.allowed", { site: job.site }), { kind: "success" });
+        }
         try {
           const r = await receiveRemoteJob(job);
           if (!r.held) {
@@ -657,6 +686,26 @@ function Shell() {
           </>
         )}
       </main>
+
+      <Dialog
+        open={!!siteAsk}
+        onClose={() => answerSite(false)}
+        title={t("site.title")}
+        icon="point_of_sale"
+        small
+        actions={
+          <>
+            <Button variant="text" onClick={() => answerSite(false)}>
+              {t("site.deny")}
+            </Button>
+            <Button icon="check" onClick={() => answerSite(true)}>
+              {t("site.allow")}
+            </Button>
+          </>
+        }
+      >
+        <p>{t("site.body", { site: siteAsk?.site.replace(/^https?:\/\//, "") ?? "" })}</p>
+      </Dialog>
 
       <PosJobsDialog
         open={posOpen}

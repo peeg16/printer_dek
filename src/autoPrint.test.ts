@@ -23,6 +23,8 @@ const settings = (q: Partial<AutoPrintSettings['queues']>): AutoPrintSettings =>
 	queues: { documents: null, receipts: null, ...q },
 	askBeforePrint: true,
 	cloud: { enabled: false, server: '', key: '' },
+	allowedSites: [],
+	posDefaults: true,
 });
 
 describe('printerChoices', () => {

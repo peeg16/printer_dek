@@ -105,6 +105,10 @@ export interface AutoPrintSettings {
 	askBeforePrint: boolean;
 	/** Bills from a POS on another network, through the cloud relay. */
 	cloud: CloudSettings;
+	/** Web sites (e.g. https://pos.example.com) allowed to print here without the API key. */
+	allowedSites: string[];
+	/** POS-ready defaults applied once: print service on, start with the computer. */
+	posDefaults?: boolean;
 }
 
 /** The cloud relay: this location's DragonPrinter collects bills from it. */
@@ -264,7 +268,17 @@ export function loadAutoPrint(): AutoPrintSettings {
 		queues,
 		askBeforePrint: saved.askBeforePrint ?? false,
 		cloud: { enabled: false, server: DEFAULT_CLOUD_SERVER, key: '', ...saved.cloud },
+		allowedSites: saved.allowedSites ?? [],
+		posDefaults: saved.posDefaults ?? false,
 	};
+	// Ready for a POS with no setup: the print service (this computer only)
+	// is on, once; it can still be turned off afterwards.
+	if (!s.posDefaults) {
+		s.enabled = true;
+		s.posDefaults = true;
+		s.apiKey ||= newApiKey();
+		saveAutoPrint(s);
+	}
 	if (!s.apiKey || !saved.queues) {
 		s.apiKey ||= newApiKey();
 		saveAutoPrint(s);

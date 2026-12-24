@@ -331,6 +331,8 @@ export interface RemoteJob {
   /** Pages to print, e.g. "1-3,5"; null = all. */
   pages: string | null;
   from: string;
+  /** Web site that sent it from a browser on this computer, without the API key (asks once). */
+  site?: string | null;
 }
 
 export interface VirtualStatus {

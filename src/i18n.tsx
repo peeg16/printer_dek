@@ -136,6 +136,18 @@ const en = {
 		step3Plain: "If it is in the same range as this computer, type it above and press Use.",
 		step4: "If it starts differently (e.g. 192.168.123.100), the printer still has its factory address: change it to a free {range}x address with the printer maker's network tool or its web page, then add it here.",
 	},
+	site: {
+		title: 'Allow this POS to print?',
+		body: '{site} wants to print bills on this computer through DragonPrinter. Allow it? You are asked only once.',
+		allow: 'Allow',
+		deny: "Don't allow",
+		allowed: '{site} can now print here.',
+		refused: '{site} was not allowed to print.',
+		refusedMessage: 'Not allowed to print on this computer',
+		listTitle: 'POS sites allowed to print',
+		listEmpty: 'None yet. A POS web page asks the first time it prints.',
+		remove: 'Remove',
+	},
 	cloud: {
 		title: 'Connect a POS on another network',
 		hint: 'For a POS that isn\'t on this network (a cloud POS, another office): it sends bills to the DragonPrinter server, and this computer collects and prints them. Ask your administrator for this location\'s connection key.',

@@ -56,6 +56,10 @@ pub struct RemoteJob {
     pub pages: Option<String>,
     /// Address of the program that sent it.
     pub from: String,
+    /// The web site that sent it from a browser on this computer, without an
+    /// API key: the app asks once whether that site may print. None = trusted
+    /// (sent with the key, or by the virtual printer / cloud relay).
+    pub site: Option<String>,
 }
 
 /// The UI's answer, passed back to the sender as JSON.
@@ -83,6 +87,9 @@ pub(crate) struct Pending {
 struct Running {
     addr: SocketAddr,
     stop: Arc<AtomicBool>,
+    /// The settings it runs with: starting again with the same ones keeps it.
+    key: String,
+    allow_lan: bool,
 }
 
 #[derive(Default)]
@@ -111,12 +118,30 @@ impl Service {
     }
 
     pub fn start(&self, app: AppHandle, config: Config) -> Result<Status, String> {
-        self.stop();
         if config.api_key.trim().len() < 16 {
             return Err("api_key_short".into());
         }
+        // Already running with these settings (e.g. the screen asked twice): keep it.
+        if lock(&self.running)
+            .as_ref()
+            .is_some_and(|r| r.addr.port() == config.port && r.key == config.api_key.trim() && r.allow_lan == config.allow_lan)
+        {
+            return Ok(self.status());
+        }
+        self.stop();
         let ip = if config.allow_lan { [0, 0, 0, 0] } else { [127, 0, 0, 1] };
-        let listener = TcpListener::bind(SocketAddr::from((ip, config.port))).map_err(|e| format!("bind: {e}"))?;
+        // The stopped listener lets go of the port within ~100 ms: retry briefly.
+        let mut tries = 0;
+        let listener = loop {
+            match TcpListener::bind(SocketAddr::from((ip, config.port))) {
+                Ok(l) => break l,
+                Err(e) if e.kind() == std::io::ErrorKind::AddrInUse && tries < 20 => {
+                    tries += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+                Err(e) => return Err(format!("bind: {e}")),
+            }
+        };
         listener.set_nonblocking(true).map_err(|e| e.to_string())?;
         let addr = listener.local_addr().map_err(|e| e.to_string())?;
         let stop = Arc::new(AtomicBool::new(false));
@@ -131,7 +156,12 @@ impl Service {
             std::thread::spawn(move || accept_loop(listener, stop, ctx));
         }
         eprintln!("[service] listening on {addr}");
-        *lock(&self.running) = Some(Running { addr, stop });
+        *lock(&self.running) = Some(Running {
+            addr,
+            stop,
+            key: config.api_key.trim().to_string(),
+            allow_lan: config.allow_lan,
+        });
         Ok(self.status())
     }
 
@@ -142,7 +172,7 @@ impl Service {
 
     /// Print a document from elsewhere in the app (the virtual printer) and wait.
     pub fn submit(&self, app: &AppHandle, job: Job, from: String) -> Result<Outcome, String> {
-        submit(app, &self.pending, &self.next_id, job, from)
+        submit(app, &self.pending, &self.next_id, job, from, None)
     }
 
     pub fn finish(&self, id: u64, outcome: Outcome) -> bool {
@@ -260,6 +290,17 @@ pub fn url_decode(s: &str) -> String {
         }
     }
     String::from_utf8_lossy(&out).into_owned()
+}
+
+/// The web site (`Origin`, e.g. `https://pos.example.com`) of a request a
+/// browser on this computer sent; None for other computers, for programs that
+/// aren't browsers, and for local files (`Origin: null`).
+pub fn browser_site(req: &Request, peer: SocketAddr) -> Option<String> {
+    if !peer.ip().is_loopback() {
+        return None;
+    }
+    let origin = req.headers.get("origin")?.trim();
+    (origin.starts_with("http://") || origin.starts_with("https://")).then(|| origin.trim_end_matches('/').to_string())
 }
 
 /// The API key from `X-Api-Key` or `Authorization: Bearer`.
@@ -398,14 +439,22 @@ fn handle(stream: TcpStream, peer: SocketAddr, ctx: &Ctx) -> std::io::Result<()>
             &serde_json::json!({ "ok": true, "app": "DragonPrinter", "version": env!("CARGO_PKG_VERSION") }),
         ),
         ("POST", "/print") => {
-            if !presented_key(&req).is_some_and(|k| keys_match(k, &ctx.key)) {
-                return error(&mut s, 401, "missing or wrong API key (X-Api-Key header)");
-            }
+            // With the API key: any program. Without it: only a web page in a
+            // browser on this computer (it names its site in Origin), which the
+            // app lets print once the person allows that site.
+            let site = if presented_key(&req).is_some_and(|k| keys_match(k, &ctx.key)) {
+                None
+            } else {
+                match browser_site(&req, peer) {
+                    Some(site) => Some(site),
+                    None => return error(&mut s, 401, "missing or wrong API key (X-Api-Key header)"),
+                }
+            };
             let job = match parse_job(&req) {
                 Ok(j) => j,
                 Err((status, msg)) => return error(&mut s, status, &msg),
             };
-            match submit(&ctx.app, &ctx.pending, &ctx.next_id, job, peer.ip().to_string()) {
+            match submit(&ctx.app, &ctx.pending, &ctx.next_id, job, peer.ip().to_string(), site) {
                 Ok(o) if o.ok => respond(&mut s, 200, &serde_json::json!({ "ok": true, "jobId": o.job_id, "pages": o.pages })),
                 Ok(o) => error(&mut s, 502, o.message.as_deref().unwrap_or("printing failed")),
                 Err(msg) => error(&mut s, 504, &msg),
@@ -423,6 +472,7 @@ pub(crate) fn submit(
     next_id: &AtomicU64,
     job: Job,
     from: String,
+    site: Option<String>,
 ) -> Result<Outcome, String> {
     let id = next_id.fetch_add(1, Ordering::SeqCst) + 1;
     let (tx, rx) = mpsc::channel();
@@ -435,6 +485,7 @@ pub(crate) fn submit(
         queue: job.queue,
         pages: job.pages,
         from,
+        site,
     };
     lock(pending).insert(id, Pending { bytes: Some(job.doc), done: tx });
     eprintln!("[service] job {id} from {}: {} ({} bytes, queue {:?})", remote.from, remote.name, remote.size, remote.queue);

@@ -365,6 +365,30 @@ export default function AutoPrint({
         </div>
       )}
 
+      {/* ---- web POS sites allowed to print without the API key */}
+      <div className="card form-card">
+        <section className="form-section">
+          <h2 className="form-legend">{t("site.listTitle")}</h2>
+          {s.allowedSites.length === 0 ? (
+            <p className="muted">{t("site.listEmpty")}</p>
+          ) : (
+            <ul className="list plain job-log">
+              {s.allowedSites.map((site) => (
+                <li key={site}>
+                  <Icon name="verified_user" className="ok" />
+                  <span className="grow">
+                    <span className="headline">{site.replace(/^https?:\/\//, "")}</span>
+                  </span>
+                  <Button variant="text" icon="close" onClick={() => update({ allowedSites: s.allowedSites.filter((x) => x !== site) })}>
+                    {t("site.remove")}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+
       {/* ---- what arrived */}
       <div className="card form-card">
         <section className="form-section">
