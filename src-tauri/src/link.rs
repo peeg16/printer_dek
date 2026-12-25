@@ -195,19 +195,32 @@ mod usb {
     }
 
     pub fn send(vendor: u16, product: u16, serial: Option<&str>, data: &[u8]) -> Result<()> {
-        let devices = rusb::devices().map_err(usb_err)?;
-        let mut matches = devices.iter().filter(|d| {
-            d.device_descriptor().is_ok_and(|x| x.vendor_id() == vendor && x.product_id() == product)
-        });
-        let dev = loop {
-            let Some(dev) = matches.next() else {
-                return Err(Error::invalid_with("usb_not_found", &[("id", format!("{vendor:04x}:{product:04x}"))]));
-            };
-            let Some(want) = serial else { break dev };
-            let d = dev.device_descriptor().map_err(usb_err)?;
-            if dev.open().ok().and_then(|h| h.read_serial_number_string_ascii(&d).ok()).as_deref() == Some(want) {
-                break dev;
+        // The printer can be briefly unavailable (just woken, re-enumerating):
+        // look for it a few times before giving up.
+        let mut dev = None;
+        for attempt in 0..4 {
+            if attempt > 0 {
+                std::thread::sleep(Duration::from_millis(500));
             }
+            let devices = rusb::devices().map_err(usb_err)?;
+            let matching: Vec<rusb::Device<rusb::GlobalContext>> = devices
+                .iter()
+                .filter(|d| d.device_descriptor().is_ok_and(|x| x.vendor_id() == vendor && x.product_id() == product))
+                .collect();
+            // Prefer the exact serial; if it can't be read (or several cheap
+            // printers share one), any printer with the same vendor/product.
+            let exact = serial.and_then(|want| {
+                matching.iter().find(|d| {
+                    d.device_descriptor().ok().and_then(|x| d.open().ok().and_then(|h| h.read_serial_number_string_ascii(&x).ok())).as_deref() == Some(want)
+                })
+            });
+            if let Some(d) = exact.or(matching.first()) {
+                dev = Some(d.clone());
+                break;
+            }
+        }
+        let Some(dev) = dev else {
+            return Err(Error::invalid_with("usb_not_found", &[("id", format!("{vendor:04x}:{product:04x}"))]));
         };
         let out = is_printer(&dev, vendor).ok_or_else(|| Error::Protocol("no printer interface on this USB device".into()))?;
         let h = dev.open().map_err(usb_err)?;

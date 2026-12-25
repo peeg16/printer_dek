@@ -208,6 +208,9 @@ function Shell() {
 
   const connect = useCallback((d: Device) => {
     setLocalPort(null);
+    // Drop the previous printer's features at once, so its screens (Overview…)
+    // never run for the new one before its own features are known.
+    setProfile(null);
     setDevice(d);
     setLastUsed(deviceKey(d));
     setPickerOpen(false);

@@ -6,7 +6,7 @@
 // scripts, frames, plugins, event handlers or javascript: links), laid out in
 // a sandboxed frame where scripts can't run, and its images and stylesheets
 // are fetched by DragonPrinter only from the site that sent it, then embedded.
-import { toBlob } from 'html-to-image';
+import { toBlob, toCanvas } from 'html-to-image';
 import { api } from './api';
 
 /** Elements that never belong in a printed receipt. */
@@ -35,7 +35,7 @@ async function embed(url: string, site: string | null): Promise<string | null> {
 }
 
 /** The HTML, cleaned, with its images and stylesheets embedded. */
-async function prepare(html: string, site: string | null): Promise<string> {
+async function prepare(html: string, site: string | null, receipt = false): Promise<string> {
 	const doc = new DOMParser().parseFromString(html, 'text/html');
 	doc.querySelectorAll(DROP).forEach((el) => el.remove());
 	doc.querySelectorAll('*').forEach((el) => {
@@ -70,6 +70,24 @@ async function prepare(html: string, site: string | null): Promise<string> {
 			} else link.remove();
 		}),
 	);
+	// Receipt paper is black dots only: screen tricks like "filter: contrast(200%)"
+	// (made for browser printing) turn every grey text edge black and thicken
+	// the letters. Print the page's own black and white, as designed.
+	const clean = doc.createElement('style');
+	clean.textContent = '*,*::before,*::after{filter:none!important;text-shadow:none!important;-webkit-font-smoothing:antialiased!important}';
+	doc.head.appendChild(clean);
+	if (receipt) {
+		// Watermarks are removed outright, not just hidden.
+		doc.querySelectorAll('.watermark,[class*="watermark" i],[id*="watermark" i]').forEach((el) => el.remove());
+		// Thermal printers have no grey: all text pure black at regular weight
+		// (bold small digits fill in: 0 looks like 8), and see-through watermarks
+		// ("ORIGINAL"/"DUPLICATE") are left out: they only print as blots.
+		const thermal = doc.createElement('style');
+		thermal.textContent =
+			'*,*::before,*::after{color:#000!important;font-weight:normal!important}' +
+			'.watermark,[class*="watermark" i],[id*="watermark" i]{display:none!important}';
+		doc.head.appendChild(thermal);
+	}
 	return '<!doctype html>' + doc.documentElement.outerHTML;
 }
 
@@ -81,11 +99,36 @@ function img_srcset_off(doc: Document) {
 }
 
 /**
- * Draw an HTML document as a PNG exactly `width` pixels wide (one pixel per
- * printer dot for receipts), as tall as its content.
+ * Draw an HTML document as a PNG laid out `width` pixels wide (the printer's
+ * dots for receipts) at twice that resolution, as tall as its content.
  */
-export async function htmlToPng(htmlBytes: Uint8Array, width: number, site: string | null): Promise<Uint8Array> {
-	const html = await prepare(decoder.decode(htmlBytes), site);
+/** Black-and-white cut-off per receipt darkness (1 lightest … 5 darkest).
+ *  Rendered HTML is sharp, so a balanced cut keeps letters thin and drops
+ *  light-grey decoration (watermarks, shading) instead of printing it as blots. */
+const HTML_THRESHOLD: Record<number, number> = { 1: 130, 2: 145, 3: 160, 4: 170, 5: 178 };
+
+export interface ReceiptTarget {
+	/** Printable dots across the roll (paper width minus side margins). */
+	dots: number;
+	/** Receipt darkness 1–5. */
+	darkness: number;
+}
+
+/**
+ * Draw an HTML receipt.
+ * - `receipt` given: laid out at the width the content needs (nothing cut off),
+ *   drawn once at exactly the printer's dot width, and turned into pure
+ *   black and white, ready for a thermal printer.
+ * - otherwise: drawn at `width` CSS pixels (wider if the content needs it), twice
+ *   the resolution, in grey, for normal printers.
+ */
+export async function htmlToPng(
+	htmlBytes: Uint8Array,
+	width: number,
+	site: string | null,
+	receipt?: ReceiptTarget,
+): Promise<Uint8Array> {
+	const html = await prepare(decoder.decode(htmlBytes), site, !!receipt);
 	const frame = document.createElement('iframe');
 	// Same origin so the page can be read for drawing; no scripts run inside.
 	frame.setAttribute('sandbox', 'allow-same-origin');
@@ -104,9 +147,42 @@ export async function htmlToPng(htmlBytes: Uint8Array, width: number, site: stri
 			[...doc.images].map((img) => (img.complete ? null : new Promise((res) => (img.onload = img.onerror = res)))),
 		);
 		doc.body.style.background = '#fff';
-		const height = Math.max(doc.body.scrollHeight, doc.documentElement.scrollHeight, 1);
+		const root = doc.documentElement;
+		// Bills are often wider than a 58 mm roll: lay them out at the width the
+		// content needs, so no column or amount is cut off, then scale to fit.
+		const needed = Math.max(width, root.scrollWidth, doc.body.scrollWidth);
+		if (needed > width) {
+			frame.style.width = `${needed}px`;
+			await new Promise((r) => requestAnimationFrame(() => r(null)));
+		}
+		const w = Math.max(width, root.scrollWidth);
+		const height = Math.max(doc.body.scrollHeight, root.scrollHeight, 1);
 		frame.style.height = `${height}px`;
-		const blob = await toBlob(doc.body, { backgroundColor: '#ffffff', pixelRatio: 1, width, height });
+		if (!receipt) {
+			const blob = await toBlob(root, { backgroundColor: '#ffffff', pixelRatio: 2, width: w, height });
+			if (!blob) throw new Error("couldn't draw the HTML");
+			return new Uint8Array(await blob.arrayBuffer());
+		}
+		// Drawn straight at the printer's resolution: text is rasterised once,
+		// sharp, instead of being drawn big and shrunk (which blurs it).
+		const scale = Math.min(1, receipt.dots / w);
+		const canvas = await toCanvas(root, { backgroundColor: '#ffffff', pixelRatio: scale, width: w, height });
+		const ctx = canvas.getContext('2d', { willReadFrequently: true });
+		if (!ctx) throw new Error("couldn't draw the HTML");
+		const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+		const px = img.data;
+		const cut = HTML_THRESHOLD[receipt.darkness] ?? HTML_THRESHOLD[3];
+		for (let i = 0; i < px.length; i += 4) {
+			// Transparent counts as paper.
+			const a = px[i + 3] / 255;
+			const l = (0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]) * a + 255 * (1 - a);
+			const v = l < cut ? 0 : 255;
+			px[i] = px[i + 1] = px[i + 2] = v;
+			px[i + 3] = 255;
+		}
+		ctx.putImageData(img, 0, 0);
+		const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/png'));
+		canvas.width = canvas.height = 0;
 		if (!blob) throw new Error("couldn't draw the HTML");
 		return new Uint8Array(await blob.arrayBuffer());
 	} finally {

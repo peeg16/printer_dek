@@ -13,6 +13,7 @@ import {
 	compose,
 	Darkness,
 	fromBytes,
+	mmToDots,
 	Orientation,
 	papersFrom,
 	renderReceipt,
@@ -561,7 +562,16 @@ export async function receiveRemoteJob(job: RemoteJob): Promise<Received> {
 	const p = s.queues.receipts;
 	// HTML from a web POS: drawn once, at the POS printer's width (one pixel a
 	// dot on a receipt printer; 80 mm worth otherwise), then printed like a picture.
-	if (isHtml(job.mime)) bytes = await htmlToPng(bytes, p?.kind === 'thermal' ? p.dots : 576, job.base ?? job.site ?? null);
+	if (isHtml(job.mime)) {
+		const site = job.base ?? job.site ?? null;
+		bytes =
+			p?.kind === 'thermal'
+				? await htmlToPng(bytes, p.dots, site, {
+						dots: Math.max(64, p.dots - 2 * mmToDots(p.marginMm ?? 0)),
+						darkness: p.darkness,
+					})
+				: await htmlToPng(bytes, 576, site);
+	}
 	const waiting: WaitingJob = { job, bytes, queue: 'receipts', at: Date.now() };
 	if (!p) return { held: true, waiting, reason: 'noDefault', message: null };
 	if (s.askBeforePrint) return { held: true, waiting, reason: 'ask', message: null };
