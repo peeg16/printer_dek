@@ -832,6 +832,48 @@ fn local_networks() -> Vec<(String, u32)> {
         .collect()
 }
 
+#[derive(Serialize)]
+struct Asset {
+    mime: String,
+    /// base64
+    data: String,
+}
+
+/// An image or stylesheet an HTML receipt uses, downloaded so it can be
+/// embedded in the printout. Only from the site that sent the receipt
+/// (same scheme, host and port), at most 2 MB: the receipt can't make
+/// DragonPrinter reach anything else on the network.
+#[tauri::command]
+async fn fetch_asset(url: String, site: String) -> Result<Asset> {
+    use base64::Engine;
+    let u = reqwest::Url::parse(&url).map_err(|_| Error::invalid("bad_request"))?;
+    let s = reqwest::Url::parse(&site).map_err(|_| Error::invalid("bad_request"))?;
+    let same_site = matches!(u.scheme(), "http" | "https")
+        && u.scheme() == s.scheme()
+        && u.host_str() == s.host_str()
+        && u.port_or_known_default() == s.port_or_known_default();
+    if !same_site {
+        return Err(Error::invalid("bad_request"));
+    }
+    let http = reqwest::Client::builder().timeout(Duration::from_secs(10)).build()?;
+    let resp = http.get(u).send().await?.error_for_status()?;
+    let mime = resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("application/octet-stream")
+        .split(';')
+        .next()
+        .unwrap_or("application/octet-stream")
+        .trim()
+        .to_string();
+    let bytes = resp.bytes().await?;
+    if bytes.len() > 2 * 1024 * 1024 {
+        return Err(Error::invalid("too_long"));
+    }
+    Ok(Asset { mime, data: base64::engine::general_purpose::STANDARD.encode(&bytes) })
+}
+
 /// Does DragonPrinter start with the computer (minimized)?
 #[tauri::command]
 fn autostart_get(app: AppHandle) -> bool {
@@ -880,6 +922,7 @@ async fn cloud_submit(
     pages: Option<String>,
     queue: Option<String>,
     from: String,
+    base: Option<String>,
 ) -> Result<service::Outcome> {
     use base64::Engine;
     let doc = base64::engine::general_purpose::STANDARD
@@ -888,7 +931,7 @@ async fn cloud_submit(
     let job = service::Job { doc, name, copies, queue: service::queue_name(queue.as_deref()), pages };
     tauri::async_runtime::spawn_blocking(move || {
         let state = tauri::Manager::state::<AppState>(&app);
-        state.service.submit(&app, job, from)
+        state.service.submit_html(&app, job, from, base)
     })
     .await
     .map_err(blocking_err)?
@@ -985,6 +1028,7 @@ pub fn run() {
             log_line,
             local_networks,
             autostart_get,
+            fetch_asset,
             autostart_set,
         ])
         .run(tauri::generate_context!())

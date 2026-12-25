@@ -21,6 +21,7 @@ import {
 import { Align } from './raster';
 import { sendToPrinter } from './sendJob';
 import { storageGet, storageSet } from './storage';
+import { htmlToPng, isHtml } from './html';
 
 export type QueueId = 'documents' | 'receipts';
 /** The queues shown and printed to: only the POS printer. */
@@ -555,9 +556,12 @@ export type Received =
  * default printer couldn't print it (so another one can be picked).
  */
 export async function receiveRemoteJob(job: RemoteJob): Promise<Received> {
-	const bytes = await api.remoteJobTake(job.id);
+	let bytes: Uint8Array = await api.remoteJobTake(job.id);
 	const s = loadAutoPrint();
 	const p = s.queues.receipts;
+	// HTML from a web POS: drawn once, at the POS printer's width (one pixel a
+	// dot on a receipt printer; 80 mm worth otherwise), then printed like a picture.
+	if (isHtml(job.mime)) bytes = await htmlToPng(bytes, p?.kind === 'thermal' ? p.dots : 576, job.base ?? job.site ?? null);
 	const waiting: WaitingJob = { job, bytes, queue: 'receipts', at: Date.now() };
 	if (!p) return { held: true, waiting, reason: 'noDefault', message: null };
 	if (s.askBeforePrint) return { held: true, waiting, reason: 'ask', message: null };

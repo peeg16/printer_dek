@@ -34,6 +34,8 @@ interface RelayJob {
 	queue: string | null;
 	from: string;
 	document: string;
+	/** For HTML: the site its images and styles come from. */
+	base?: string | null;
 }
 
 export const CLOUD_EVENT = 'cloud-status';
@@ -85,6 +87,7 @@ async function handle(c: CloudSettings, job: RelayJob) {
 			pages: job.pages,
 			queue: job.queue,
 			from: `cloud · ${job.from}`,
+			base: job.base ?? null,
 		});
 		await relay(c, '/api/done', {
 			method: 'POST',

@@ -333,6 +333,8 @@ export interface RemoteJob {
   from: string;
   /** Web site that sent it from a browser on this computer, without the API key (asks once). */
   site?: string | null;
+  /** For HTML: the site its images and styles come from. */
+  base?: string | null;
 }
 
 export interface VirtualStatus {
@@ -513,5 +515,9 @@ export const api = {
     pages: string | null;
     queue: string | null;
     from: string;
-  }) => invoke<RemoteOutcome>("cloud_submit", job),
+    /** For HTML: the site its images and styles come from. */
+    base?: string | null;
+  }) => invoke<RemoteOutcome>("cloud_submit", { base: null, ...job }),
+  /** An image or stylesheet of an HTML receipt, from the site that sent it only. */
+  fetchAsset: (url: string, site: string) => invoke<{ mime: string; data: string }>("fetch_asset", { url, site }),
 };

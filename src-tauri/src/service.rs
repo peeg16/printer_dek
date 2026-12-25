@@ -60,6 +60,9 @@ pub struct RemoteJob {
     /// API key: the app asks once whether that site may print. None = trusted
     /// (sent with the key, or by the virtual printer / cloud relay).
     pub site: Option<String>,
+    /// For an HTML document: the site its images and styles come from
+    /// (`base=` parameter, else the sending page's Origin).
+    pub base: Option<String>,
 }
 
 /// The UI's answer, passed back to the sender as JSON.
@@ -172,7 +175,12 @@ impl Service {
 
     /// Print a document from elsewhere in the app (the virtual printer) and wait.
     pub fn submit(&self, app: &AppHandle, job: Job, from: String) -> Result<Outcome, String> {
-        submit(app, &self.pending, &self.next_id, job, from, None)
+        submit(app, &self.pending, &self.next_id, job, from, None, None)
+    }
+
+    /// Same, for an HTML document whose images and styles come from `base`.
+    pub fn submit_html(&self, app: &AppHandle, job: Job, from: String, base: Option<String>) -> Result<Outcome, String> {
+        submit(app, &self.pending, &self.next_id, job, from, None, base)
     }
 
     pub fn finish(&self, id: u64, outcome: Outcome) -> bool {
@@ -324,9 +332,22 @@ pub fn sniff(b: &[u8]) -> Option<&'static str> {
         Some("image/jpeg")
     } else if b.starts_with(&[0x89, b'P', b'N', b'G']) {
         Some("image/png")
+    } else if looks_like_html(b) {
+        Some("text/html")
     } else {
         None
     }
+}
+
+/// A receipt or page as HTML (what a web POS prints): starts with a tag and
+/// has a typical HTML element near the start.
+pub fn looks_like_html(b: &[u8]) -> bool {
+    let head = String::from_utf8_lossy(&b[..b.len().min(2048)]).to_ascii_lowercase();
+    let t = head.trim_start_matches('\u{feff}').trim_start();
+    t.starts_with('<')
+        && ["<!doctype html", "<html", "<head", "<body", "<div", "<table", "<style", "<p", "<span", "<img", "<svg"]
+            .iter()
+            .any(|tag| t.contains(tag))
 }
 
 #[derive(Deserialize)]
@@ -383,7 +404,7 @@ pub fn parse_job(req: &Request) -> Result<Job, (u16, String)> {
         return Err((400, "empty document".into()));
     }
     if sniff(&doc).is_none() {
-        return Err((415, "send a PDF, JPEG or PNG document".into()));
+        return Err((415, "send a PDF, JPEG, PNG or HTML document".into()));
     }
     let copies = copies.map(|c| c.clamp(1, 99));
     let name: String = name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| "Document".into()).chars().take(100).collect();
@@ -454,7 +475,14 @@ fn handle(stream: TcpStream, peer: SocketAddr, ctx: &Ctx) -> std::io::Result<()>
                 Ok(j) => j,
                 Err((status, msg)) => return error(&mut s, status, &msg),
             };
-            match submit(&ctx.app, &ctx.pending, &ctx.next_id, job, peer.ip().to_string(), site) {
+            // Where an HTML receipt's images and styles come from.
+            let base = req
+                .query
+                .get("base")
+                .cloned()
+                .or_else(|| req.headers.get("origin").cloned())
+                .filter(|b| b.starts_with("http://") || b.starts_with("https://"));
+            match submit(&ctx.app, &ctx.pending, &ctx.next_id, job, peer.ip().to_string(), site, base) {
                 Ok(o) if o.ok => respond(&mut s, 200, &serde_json::json!({ "ok": true, "jobId": o.job_id, "pages": o.pages })),
                 Ok(o) => error(&mut s, 502, o.message.as_deref().unwrap_or("printing failed")),
                 Err(msg) => error(&mut s, 504, &msg),
@@ -473,6 +501,7 @@ pub(crate) fn submit(
     job: Job,
     from: String,
     site: Option<String>,
+    base: Option<String>,
 ) -> Result<Outcome, String> {
     let id = next_id.fetch_add(1, Ordering::SeqCst) + 1;
     let (tx, rx) = mpsc::channel();
@@ -486,6 +515,7 @@ pub(crate) fn submit(
         pages: job.pages,
         from,
         site,
+        base,
     };
     lock(pending).insert(id, Pending { bytes: Some(job.doc), done: tx });
     eprintln!("[service] job {id} from {}: {} ({} bytes, queue {:?})", remote.from, remote.name, remote.size, remote.queue);

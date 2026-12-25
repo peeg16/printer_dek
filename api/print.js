@@ -15,7 +15,15 @@ const sniff = (b) =>
       ? "image/jpeg"
       : b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
         ? "image/png"
-        : null;
+        : looksLikeHtml(b)
+          ? "text/html"
+          : null;
+
+/** A receipt as HTML (what a web POS prints). */
+function looksLikeHtml(b) {
+  const head = b.subarray(0, 2048).toString("utf8").replace(/^\uFEFF/, "").trimStart().toLowerCase();
+  return head.startsWith("<") && ["<!doctype html", "<html", "<body", "<div", "<table", "<style", "<p", "<img", "<svg"].some((t) => head.includes(t));
+}
 
 const int = (v, min, max) => {
   const n = Number.parseInt(v, 10);
@@ -44,7 +52,7 @@ export default endpoint(["POST"], async (req, res) => {
   if (!doc.length) throw httpError(400, "no_document", "The request has no document.");
   if (doc.length > MAX_DOC) throw httpError(413, "too_large", `The document is larger than ${Math.round(MAX_DOC / 1024)} KB.`);
   const mime = sniff(doc);
-  if (!mime) throw httpError(415, "unsupported", "Send a PDF, JPEG or PNG.");
+  if (!mime) throw httpError(415, "unsupported", "Send a PDF, JPEG, PNG or HTML document.");
 
   const id = newId();
   const job = {
@@ -55,6 +63,8 @@ export default endpoint(["POST"], async (req, res) => {
     queue: (opts.queue ?? q.get("queue")) || "receipts",
     mime,
     from: String(header(req, "x-forwarded-for").split(",")[0] || "cloud").trim() || "cloud",
+    // HTML: the site its images and styles come from (base=, else the page's Origin).
+    base: /^https?:\/\//.test(String(opts.base ?? q.get("base") ?? header(req, "origin") ?? "")) ? String(opts.base ?? q.get("base") ?? header(req, "origin")) : null,
     at: Date.now(),
     document: doc.toString("base64"),
   };
